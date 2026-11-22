@@ -82,7 +82,7 @@
     </aside>
 
     <div class="page-container">
-        <div class="page-header">
+        <div class="page-header sf-topbar">
             <div class="header-top">
                 <div class="header-left-group">
                     <button id="btn-hamburger" class="btn-hamburger" type="button" title="Menu Hambúrguer: Filtros e Relatórios">
@@ -91,14 +91,23 @@
                     <div class="header-title">
                         <i class="fas fa-users ck-rl-0eebb9"></i>
                         <h1 id="page-title">Confirmação de Check-in</h1>
+                        <span id="sf-top-counter" class="sf-counter-badge ck-hidden">0 clientes</span>
                     </div>
                 </div>
-                <a href="#" id="btn-voltar" class="btn-voltar" onclick="event.preventDefault(); return false;">
-                    <i class="fas fa-arrow-left"></i> Voltar
-                </a>
+                <div class="header-right-actions">
+                    <button id="header-btn-pdf" class="sf-btn-outline pdf" type="button" title="Imprimir / Gerar PDF">
+                        <i class="fas fa-file-pdf"></i> PDF
+                    </button>
+                    <button id="header-btn-csv" class="sf-btn-outline csv" type="button" title="Exportar Planilha Excel/CSV">
+                        <i class="fas fa-file-csv"></i> CSV
+                    </button>
+                    <a href="#" id="btn-voltar" class="btn-voltar" onclick="event.preventDefault(); return false;">
+                        <i class="fas fa-arrow-left"></i> Voltar
+                    </a>
+                </div>
             </div>
 
-            <!-- KPI Cards Executivos (Modo Captação de Clientes) -->
+            <!-- KPI Cards Executivos (Modo Captação de Clientes) - Oculto na barra principal para dar 100% de espaço à lista (disponível no Drawer) -->
             <div id="lead-kpi-grid" class="lead-kpi-grid ck-hidden">
                 <div class="kpi-card kpi-total">
                     <div class="kpi-icon"><i class="fas fa-users"></i></div>
@@ -266,7 +275,44 @@
                     <!-- Estatísticas serão inseridas via JavaScript -->
                 </div>
                 
-                <div class="search-bar">
+                <!-- BARRA DE FILTROS SEJA FIT (Estilo Alunos Seja Fit) -->
+                <div class="sf-filter-bar ck-hidden" id="sf-filter-bar">
+                    <div class="sf-search-wrap">
+                        <i class="fas fa-search sf-search-icon"></i>
+                        <input type="text" id="sf-search-input" class="sf-search-input" placeholder="Buscar por Nome, Telefone, Nascimento ou CPF...">
+                    </div>
+                    <div class="sf-filter-controls">
+                        <div class="sf-select-group">
+                            <label for="sf-period-select">Período:</label>
+                            <select id="sf-period-select" class="sf-select">
+                                <option value="all">Todas as datas</option>
+                                <option value="today">Cadastrados Hoje</option>
+                                <option value="week">Esta Semana</option>
+                                <option value="month">Este Mês</option>
+                            </select>
+                        </div>
+                        <div class="sf-select-group">
+                            <label for="sf-status-select">Status:</label>
+                            <select id="sf-status-select" class="sf-select">
+                                <option value="all">Todos os Status</option>
+                                <option value="pending">Aguardando Contato</option>
+                                <option value="contacted">Já Contatados</option>
+                                <option value="favorite">Favoritos</option>
+                            </select>
+                        </div>
+                        <div class="sf-select-group">
+                            <label for="sf-sort-select">Ordem:</label>
+                            <select id="sf-sort-select" class="sf-select">
+                                <option value="recent">Mais recentes</option>
+                                <option value="az">Nome (A — Z)</option>
+                                <option value="za">Nome (Z — A)</option>
+                            </select>
+                        </div>
+                        <div class="sf-result-count" id="lead-result-count"></div>
+                    </div>
+                </div>
+
+                <div class="search-bar" id="legacy-search-bar">
                     <input type="text" id="search-input" class="search-input" placeholder="Buscar por nome, WhatsApp, email...">
                     <button id="export-pdf" class="btn-export pdf">
                         <i class="fas fa-file-pdf"></i> PDF
@@ -293,9 +339,19 @@
                         </button>
                     </div>
                 </div>
-                
-                <div class="items-list" id="items-list">
-                    <!-- Itens serão inseridos via JavaScript -->
+
+                <!-- TABELA EXECUTIVA SEJA FIT -->
+                <div class="sf-table-wrapper" id="sf-table-wrapper">
+                    <div class="sf-table-header ck-hidden" id="sf-table-header">
+                        <div class="sf-th sf-th-user">PESSOA / VISITANTE <i class="fas fa-sort-up"></i></div>
+                        <div class="sf-th sf-th-contact">CONTATO / CPF <i class="fas fa-sort"></i></div>
+                        <div class="sf-th sf-th-details">DETALHES DO FORMULÁRIO <i class="fas fa-sort"></i></div>
+                        <div class="sf-th sf-th-status">STATUS &amp; ATENDIMENTO <i class="fas fa-sort"></i></div>
+                        <div class="sf-th sf-th-actions">AÇÕES &amp; CRM</div>
+                    </div>
+                    <div class="items-list sf-table-body" id="items-list">
+                        <!-- Itens serão inseridos via JavaScript -->
+                    </div>
                 </div>
             </div>
             

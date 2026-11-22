@@ -1127,86 +1127,97 @@ const API_URL = (typeof window !== 'undefined' && (window.API_BASE || window.API
         }
 
         function ensureLeadToolbar() {
-            let toolbar = document.getElementById('lead-toolbar');
-            const searchBar = document.querySelector('.search-bar');
-            if (!searchBar) return;
-            if (!toolbar) {
-                toolbar = document.createElement('div');
-                toolbar.id = 'lead-toolbar';
-                toolbar.className = 'lead-toolbar';
-                searchBar.parentNode.insertBefore(toolbar, searchBar.nextSibling);
-            }
-            const leaders = collectLeadLeaders();
-            const leaderOptions = leaders.map(l => `<option value="${escapeHtml(l)}" ${leadLeaderFilter === l ? 'selected' : ''}>${escapeHtml(l)}</option>`).join('');
-            toolbar.innerHTML = `
-                <div class="lead-toolbar-filters">
-                    <button type="button" class="lead-chip ${leadStatusFilter === 'all' ? 'active' : ''}" data-status="all">Todos</button>
-                    <button type="button" class="lead-chip ${leadStatusFilter === 'pending' ? 'active' : ''}" data-status="pending">Pendentes</button>
-                    <button type="button" class="lead-chip ok ${leadStatusFilter === 'contacted' ? 'active' : ''}" data-status="contacted">Contatados</button>
-                    <button type="button" class="lead-chip ${leadStatusFilter === 'favorite' ? 'active' : ''}" data-status="favorite"><i class="fas fa-star"></i> Favoritos</button>
-                </div>
-                <div class="lead-sort-row">
-                    <label for="lead-sort-select"><i class="fas fa-sort-alpha-down"></i> Ordenar</label>
-                    <select id="lead-sort-select" class="lead-sort-select">
-                        <option value="recent" ${leadSortMode === 'recent' ? 'selected' : ''}>Mais recentes</option>
-                        <option value="az" ${leadSortMode === 'az' ? 'selected' : ''}>Nome A — Z</option>
-                        <option value="za" ${leadSortMode === 'za' ? 'selected' : ''}>Nome Z — A</option>
-                    </select>
-                    ${leaders.length ? `
-                    <label for="lead-leader-select"><i class="fas fa-users"></i> Líder/Equipe</label>
-                    <select id="lead-leader-select" class="lead-sort-select">
-                        <option value="all" ${leadLeaderFilter === 'all' ? 'selected' : ''}>Todas</option>
-                        ${leaderOptions}
-                    </select>` : ''}
-                    <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
-                        <input type="checkbox" id="lead-group-date" ${leadGroupByDate ? 'checked' : ''} style="accent-color:#FFC700;">
-                        Agrupar por data
-                    </label>
-                </div>
-                <div class="lead-result-count" id="lead-result-count"></div>
-            `;
-            toolbar.style.display = 'flex';
+            const sfFilterBar = document.getElementById('sf-filter-bar');
+            if (sfFilterBar) sfFilterBar.classList.remove('ck-hidden');
 
-            toolbar.querySelectorAll('.lead-chip[data-status]').forEach(btn => {
-                btn.onclick = () => {
-                    leadStatusFilter = btn.dataset.status || 'all';
-                    ensureLeadToolbar();
+            const sfTableHeader = document.getElementById('sf-table-header');
+            if (sfTableHeader) sfTableHeader.classList.remove('ck-hidden');
+
+            const legacySearchBar = document.getElementById('legacy-search-bar');
+            if (legacySearchBar) legacySearchBar.style.display = 'none';
+
+            const oldToolbar = document.getElementById('lead-toolbar');
+            if (oldToolbar) oldToolbar.remove();
+
+            // Ocultar tabs antigas e grid KPI redundante no modo captação (as métricas estão no Menu Hambúrguer)
+            const kpiGrid = document.getElementById('lead-kpi-grid');
+            if (kpiGrid) kpiGrid.classList.add('ck-hidden');
+            const tabsContainer = document.getElementById('tabs-container');
+            if (tabsContainer) tabsContainer.style.display = 'none';
+
+            const periodSelect = document.getElementById('sf-period-select');
+            if (periodSelect) {
+                periodSelect.value = currentFilter || 'all';
+                periodSelect.onchange = (e) => {
+                    currentFilter = e.target.value;
+                    document.querySelectorAll('[data-drawer-tab]').forEach(b => {
+                        b.classList.toggle('active', b.dataset.drawerTab === currentFilter);
+                    });
                     filterAndRenderFormResponses();
                 };
-            });
-            const sortSelect = document.getElementById('lead-sort-select');
+            }
+
+            const statusSelect = document.getElementById('sf-status-select');
+            if (statusSelect) {
+                statusSelect.value = leadStatusFilter || 'all';
+                statusSelect.onchange = (e) => {
+                    leadStatusFilter = e.target.value;
+                    document.querySelectorAll('[data-drawer-status]').forEach(b => {
+                        b.classList.toggle('active', b.dataset.drawerStatus === leadStatusFilter);
+                    });
+                    filterAndRenderFormResponses();
+                };
+            }
+
+            const sortSelect = document.getElementById('sf-sort-select');
             if (sortSelect) {
-                sortSelect.onchange = () => {
-                    leadSortMode = sortSelect.value || 'recent';
+                sortSelect.value = leadSortMode || 'recent';
+                sortSelect.onchange = (e) => {
+                    leadSortMode = e.target.value;
                     filterAndRenderFormResponses();
                 };
             }
-            const leaderSelect = document.getElementById('lead-leader-select');
-            if (leaderSelect) {
-                leaderSelect.onchange = () => {
-                    leadLeaderFilter = leaderSelect.value || 'all';
+
+            const sfSearchInput = document.getElementById('sf-search-input');
+            if (sfSearchInput) {
+                sfSearchInput.oninput = () => {
                     filterAndRenderFormResponses();
                 };
             }
-            const groupCb = document.getElementById('lead-group-date');
-            if (groupCb) {
-                groupCb.onchange = () => {
-                    leadGroupByDate = !!groupCb.checked;
-                    filterAndRenderFormResponses();
-                };
+
+            const headerPdfBtn = document.getElementById('header-btn-pdf');
+            if (headerPdfBtn) {
+                headerPdfBtn.onclick = () => exportToPDF();
+            }
+            const headerCsvBtn = document.getElementById('header-btn-csv');
+            if (headerCsvBtn) {
+                headerCsvBtn.onclick = () => exportToCSV();
             }
         }
 
         function hideLeadToolbar() {
-            const toolbar = document.getElementById('lead-toolbar');
-            if (toolbar) toolbar.style.display = 'none';
+            const sfFilterBar = document.getElementById('sf-filter-bar');
+            if (sfFilterBar) sfFilterBar.classList.add('ck-hidden');
+            const sfTableHeader = document.getElementById('sf-table-header');
+            if (sfTableHeader) sfTableHeader.classList.add('ck-hidden');
+            const legacySearchBar = document.getElementById('legacy-search-bar');
+            if (legacySearchBar) legacySearchBar.style.display = 'flex';
         }
 
         function setLeadResultCount(n, total) {
             const el = document.getElementById('lead-result-count');
-            if (!el) return;
-            if (n === total) el.textContent = total + ' cliente' + (total === 1 ? '' : 's') + ' na lista';
-            else el.textContent = 'Mostrando ' + n + ' de ' + total;
+            if (el) {
+                if (n === total) {
+                    el.textContent = total + ' ' + (total === 1 ? 'cliente' : 'clientes') + ' na lista';
+                } else {
+                    el.textContent = 'Mostrando ' + n + ' de ' + total;
+                }
+            }
+            const topCounter = document.getElementById('sf-top-counter');
+            if (topCounter) {
+                topCounter.textContent = `${total} ${total === 1 ? 'cliente' : 'clientes'}`;
+                topCounter.classList.remove('ck-hidden');
+            }
         }
 
         function openLeadDetailModal(response) {
@@ -1569,6 +1580,8 @@ const API_URL = (typeof window !== 'undefined' && (window.API_BASE || window.API
                     document.querySelectorAll('[data-drawer-tab]').forEach(b => b.classList.remove('active'));
                     btn.classList.add('active');
                     currentFilter = tab;
+                    const periodSelect = document.getElementById('sf-period-select');
+                    if (periodSelect) periodSelect.value = tab;
                     const pageTab = document.querySelector(`.tab-btn[data-tab="${tab}"]`);
                     if (pageTab) {
                         document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
@@ -1584,7 +1597,8 @@ const API_URL = (typeof window !== 'undefined' && (window.API_BASE || window.API
                 btn.onclick = () => {
                     const status = btn.dataset.drawerStatus;
                     leadStatusFilter = status;
-                    ensureLeadToolbar();
+                    const statusSelect = document.getElementById('sf-status-select');
+                    if (statusSelect) statusSelect.value = status;
                     filterAndRenderFormResponses();
                     closeDrawer();
                 };
@@ -1644,7 +1658,7 @@ const API_URL = (typeof window !== 'undefined' && (window.API_BASE || window.API
                 if (el) el.textContent = val;
             };
 
-            // KPI Header Cards
+            // KPI Header Cards (mantidos atualizados caso sejam inspecionados)
             setCount('kpi-total-val', total);
             setCount('kpi-today-val', todayResponses.length);
             setCount('kpi-pending-val', pendingCount);
@@ -1665,16 +1679,36 @@ const API_URL = (typeof window !== 'undefined' && (window.API_BASE || window.API
             setCount('drawer-badge-contacted', contactedCount);
             setCount('drawer-badge-favorite', favoriteCount);
 
+            // Contador discreto no topo
+            const topCounter = document.getElementById('sf-top-counter');
+            if (topCounter) {
+                topCounter.textContent = `${total} ${total === 1 ? 'cliente' : 'clientes'}`;
+                topCounter.classList.remove('ck-hidden');
+            }
+
+            // Ocultar blocos gigantes de topo na página principal (o espaço 100% livre para a lista)
             const kpiGrid = document.getElementById('lead-kpi-grid');
-            if (kpiGrid) kpiGrid.classList.remove('ck-hidden');
+            if (kpiGrid) kpiGrid.classList.add('ck-hidden');
+
+            const tabsContainer = document.getElementById('tabs-container');
+            if (tabsContainer) tabsContainer.style.display = 'none';
 
             const statsGrid = document.getElementById('stats-grid');
             if (statsGrid) statsGrid.style.display = 'none';
+
+            const sfFilterBar = document.getElementById('sf-filter-bar');
+            if (sfFilterBar) sfFilterBar.classList.remove('ck-hidden');
+
+            const sfTableHeader = document.getElementById('sf-table-header');
+            if (sfTableHeader) sfTableHeader.classList.remove('ck-hidden');
+
+            const legacySearchBar = document.getElementById('legacy-search-bar');
+            if (legacySearchBar) legacySearchBar.style.display = 'none';
         }
 
         // Filtrar e renderizar respostas de formulário (Captação)
         function filterAndRenderFormResponses() {
-            const searchEl = document.getElementById('search-input');
+            const searchEl = document.getElementById('sf-search-input') || document.getElementById('search-input');
             const searchTerm = (searchEl?.value || '').toLowerCase().trim();
             let filtered = [...allData];
 
@@ -1751,7 +1785,7 @@ const API_URL = (typeof window !== 'undefined' && (window.API_BASE || window.API
             syncKpisAndDrawerCounts();
         }
 
-        // Renderizar itens de Captação de Clientes
+        // Renderizar itens de Captação de Clientes no formato Tabela / Datagrid Seja Fit
         function renderFormResponseItems(responses) {
             const container = document.getElementById('items-list');
             const pdfSettingsContainer = document.getElementById('pdf-settings-container');
@@ -1778,97 +1812,117 @@ const API_URL = (typeof window !== 'undefined' && (window.API_BASE || window.API
 
             window.__leadResponsesCache = responses;
 
-            const useGroups = leadGroupByDate && leadSortMode === 'recent';
             let html = '';
-            let lastGroup = null;
             let flatIndex = 0;
 
             responses.forEach((response) => {
                 const submittedAt = response.submitted_at || response.created_at;
-                if (useGroups) {
-                    const group = getLeadDateGroupLabel(submittedAt);
-                    if (group !== lastGroup) {
-                        lastGroup = group;
-                        html += `<div class="lead-date-group"><i class="fas fa-calendar-day"></i> ${escapeHtml(group)}</div>`;
-                    }
-                }
-
-                const date = submittedAt ? new Date(submittedAt).toLocaleString('pt-BR') : '';
+                const date = submittedAt ? new Date(submittedAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '';
                 const name = getLeadDisplayName(response);
                 const { email, phone } = getLeadContact(response);
-                const letter = getLeadInitialLetter(name);
+                const letter = getLeadInitialLetter(name) === '#' ? name.slice(0, 2).toUpperCase() : getLeadInitialLetter(name);
                 const meta = getLeadMeta(response);
-                const leader = getLeadLeaderValue(response);
                 const responsesData = response.response_data || response.responses || {};
                 const phoneDigits = digitsOnly(phone);
 
-                // Badges inteligentes da igreja
-                const badges = [];
-                badges.push(`
-                    <span class="lead-status-pill ${meta.contacted ? 'done' : 'pending'}">
-                        <i class="fas ${meta.contacted ? 'fa-check-circle' : 'fa-clock'}"></i>
-                        ${meta.contacted ? 'Já Contatado' : 'Aguardando Contato'}
-                    </span>
-                `);
+                // Badges da igreja
+                let primeiraVezBadge = '';
+                let faixaBadge = '';
+                let bairroText = '';
+                let interessesBadges = '';
+                let membroInfo = '';
 
                 if (formFields && formFields.length) {
                     const fPrimeira = formFields.find(f => /primeira vez/i.test(f.label || f.question || ''));
                     if (fPrimeira && responsesData[fPrimeira.id]) {
                         const val = responsesData[fPrimeira.id];
-                        badges.push(`<span class="lead-tag-pill ${val === 'Sim' ? 'accent' : 'subtle'}">1ª vez: ${escapeHtml(val)}</span>`);
+                        primeiraVezBadge = `<span class="sf-chip ${val === 'Sim' ? 'sf-chip-green' : 'sf-chip-red'}">1ª vez: ${escapeHtml(val)}</span>`;
                     }
                     const fFaixa = formFields.find(f => /faixa et[áa]ria/i.test(f.label || f.question || ''));
                     if (fFaixa && responsesData[fFaixa.id]) {
-                        badges.push(`<span class="lead-tag-pill info">${escapeHtml(responsesData[fFaixa.id])}</span>`);
+                        faixaBadge = `<span class="sf-chip sf-chip-purple">${escapeHtml(responsesData[fFaixa.id])}</span>`;
                     }
                     const fBairro = formFields.find(f => /bairro/i.test(f.label || f.question || ''));
                     if (fBairro && responsesData[fBairro.id]) {
-                        badges.push(`<span class="lead-tag-pill muted"><i class="fas fa-map-marker-alt"></i> ${escapeHtml(responsesData[fBairro.id])}</span>`);
+                        bairroText = responsesData[fBairro.id];
                     }
                     const fInteresses = formFields.find(f => /interesses/i.test(f.label || f.question || ''));
                     if (fInteresses && responsesData[fInteresses.id]) {
                         const arr = Array.isArray(responsesData[fInteresses.id]) ? responsesData[fInteresses.id] : [responsesData[fInteresses.id]];
-                        if (arr.length) badges.push(`<span class="lead-tag-pill highlight"><i class="fas fa-heart"></i> ${escapeHtml(arr[0])}${arr.length > 1 ? ' +' + (arr.length - 1) : ''}</span>`);
+                        if (arr.length) {
+                            interessesBadges = arr.map(intItem => `<span class="sf-tag-interest"><i class="fas fa-heart"></i> ${escapeHtml(intItem)}</span>`).join(' ');
+                        }
+                    }
+                    const fMembro = formFields.find(f => /membro/i.test(f.label || f.question || ''));
+                    if (fMembro && responsesData[fMembro.id]) {
+                        membroInfo = `<div class="sf-sub-info"><i class="fas fa-user-friends"></i> Membro: ${escapeHtml(responsesData[fMembro.id])}</div>`;
                     }
                 }
 
-                if (leader) {
-                    badges.push(`<span class="lead-tag-pill muted"><i class="fas fa-user-tie"></i> ${escapeHtml(leader)}</span>`);
-                }
-
-                const idx = flatIndex++;
-                const classes = ['item-card', 'lead-card'];
-                if (meta.contacted) classes.push('contacted');
-                if (meta.favorite) classes.push('favorited');
-
-                let waBtnHtml = '';
+                // WhatsApp chip & buttons
+                let waChip = '';
+                let waActionBtn = '';
                 if (phoneDigits) {
                     const wa = phoneDigits.startsWith('55') ? phoneDigits : ('55' + phoneDigits);
-                    waBtnHtml = `<a class="lead-mini-btn on-wa" href="https://wa.me/${wa}" target="_blank" rel="noopener" title="Conversar no WhatsApp" onclick="event.stopPropagation()"><i class="fab fa-whatsapp"></i></a>`;
+                    waChip = `<a href="https://wa.me/${wa}" target="_blank" rel="noopener" class="sf-whats-chip" onclick="event.stopPropagation()" title="Abrir conversa no WhatsApp"><i class="fab fa-whatsapp"></i> Whats</a>`;
+                    waActionBtn = `<a href="https://wa.me/${wa}" target="_blank" rel="noopener" class="sf-btn-action sf-btn-wa" onclick="event.stopPropagation()" title="Abrir WhatsApp"><i class="fab fa-whatsapp"></i> WhatsApp</a>`;
                 }
 
+                const cpf = getLeadCpf(response);
+                const idx = flatIndex++;
+
                 html += `
-                    <div class="${classes.join(' ')}" data-lead-index="${idx}" role="button" tabindex="0">
-                        <div class="item-header">
-                            <h4 class="item-title" style="display:flex;align-items:center;gap:12px;flex:1;min-width:0;">
-                                <span class="lead-avatar-circle">${escapeHtml(letter)}</span>
-                                <div class="lead-name-block">
-                                    <span class="lead-name-text">${escapeHtml(name)}</span>
-                                    ${date ? `<span class="lead-date-sub"><i class="fas fa-clock"></i> ${escapeHtml(date)}</span>` : ''}
+                    <div class="sf-table-row ${meta.contacted ? 'is-contacted' : ''} ${meta.favorite ? 'is-favorited' : ''}" data-lead-index="${idx}" role="button" tabindex="0">
+                        <!-- Coluna 1: Pessoa / Visitante -->
+                        <div class="sf-col sf-col-user">
+                            <div class="sf-avatar">${escapeHtml(letter)}</div>
+                            <div class="sf-user-info">
+                                <div class="sf-user-name-line">
+                                    <span class="sf-user-name">${escapeHtml(name)}</span>
+                                    ${primeiraVezBadge}
+                                    ${faixaBadge}
                                 </div>
-                            </h4>
-                            <div class="lead-mini-actions">
-                                ${waBtnHtml}
-                                <button type="button" class="lead-mini-btn ${meta.favorite ? 'on-star' : ''}" data-action="favorite" title="Favoritar"><i class="fas fa-star"></i></button>
-                                <button type="button" class="lead-mini-btn ${meta.contacted ? 'on-check' : ''}" data-action="contacted" title="Marcar contatado"><i class="fas fa-check"></i></button>
+                                <div class="sf-user-sub">
+                                    ${date ? `<span class="sf-sub-item"><i class="far fa-clock"></i> ${escapeHtml(date)}</span>` : ''}
+                                    ${bairroText ? `<span class="sf-sub-item"><i class="fas fa-map-marker-alt"></i> ${escapeHtml(bairroText)}</span>` : ''}
+                                </div>
                             </div>
                         </div>
-                        <div class="item-details">
-                            <div class="lead-badges-row">${badges.join('')}</div>
-                            <div class="lead-contact-row">
-                                ${phone ? `<a href="tel:${phoneDigits}" class="lead-contact-chip phone" onclick="event.stopPropagation()"><i class="fas fa-phone-alt"></i> ${escapeHtml(phone)}</a>` : ''}
-                                ${email ? `<a href="mailto:${escapeHtml(email)}" class="lead-contact-chip email" onclick="event.stopPropagation()"><i class="fas fa-envelope"></i> ${escapeHtml(email)}</a>` : ''}
+
+                        <!-- Coluna 2: Contato / CPF -->
+                        <div class="sf-col sf-col-contact">
+                            <div class="sf-phone-line">
+                                <span class="sf-phone-num">${escapeHtml(phone || 'Não informado')}</span>
+                                ${waChip}
                             </div>
+                            <div class="sf-contact-sub">
+                                ${cpf ? `<span>CPF: ${escapeHtml(cpf)}</span>` : '<span class="sf-text-muted">CPF não informado</span>'}
+                            </div>
+                        </div>
+
+                        <!-- Coluna 3: Detalhes / Formulário -->
+                        <div class="sf-col sf-col-details">
+                            ${interessesBadges || '<span class="sf-text-muted">Sem interesses marcados</span>'}
+                            ${membroInfo}
+                        </div>
+
+                        <!-- Coluna 4: Status & Atendimento -->
+                        <div class="sf-col sf-col-status">
+                            <button type="button" class="sf-status-pill ${meta.contacted ? 'contacted' : 'pending'}" data-action="contacted" title="Clique para alternar status">
+                                <span class="sf-status-dot"></span>
+                                <span>${meta.contacted ? 'Já Contatado' : 'Aguardando Contato'}</span>
+                            </button>
+                        </div>
+
+                        <!-- Coluna 5: Ações & CRM -->
+                        <div class="sf-col sf-col-actions">
+                            <button type="button" class="sf-btn-action sf-btn-edit" data-action="view" title="Ver Ficha Completa">
+                                <i class="fas fa-edit"></i> Ver Ficha
+                            </button>
+                            ${waActionBtn}
+                            <button type="button" class="sf-btn-action sf-btn-fav ${meta.favorite ? 'active' : ''}" data-action="favorite" title="Favoritar">
+                                <i class="fas fa-star"></i>
+                            </button>
                         </div>
                     </div>
                 `;
@@ -1876,32 +1930,37 @@ const API_URL = (typeof window !== 'undefined' && (window.API_BASE || window.API
 
             container.innerHTML = html;
 
-            container.querySelectorAll('.lead-card').forEach(card => {
+            container.querySelectorAll('.sf-table-row').forEach(row => {
                 const open = () => {
-                    const idx = parseInt(card.dataset.leadIndex, 10);
+                    const idx = parseInt(row.dataset.leadIndex, 10);
                     const item = window.__leadResponsesCache?.[idx];
                     if (item) openLeadDetailModal(item);
                 };
-                card.addEventListener('click', (e) => {
+                row.addEventListener('click', (e) => {
                     const btn = e.target.closest('[data-action]');
                     if (btn) {
                         e.preventDefault();
                         e.stopPropagation();
-                        const idx = parseInt(card.dataset.leadIndex, 10);
+                        const idx = parseInt(row.dataset.leadIndex, 10);
                         const item = window.__leadResponsesCache?.[idx];
                         if (!item) return;
-                        if (btn.dataset.action === 'favorite') {
+                        if (btn.dataset.action === 'view') {
+                            openLeadDetailModal(item);
+                        } else if (btn.dataset.action === 'favorite') {
                             setLeadMeta(item, { favorite: !getLeadMeta(item).favorite });
+                            filterAndRenderFormResponses();
+                            syncKpisAndDrawerCounts();
                         } else if (btn.dataset.action === 'contacted') {
                             setLeadMeta(item, { contacted: !getLeadMeta(item).contacted });
+                            filterAndRenderFormResponses();
+                            syncKpisAndDrawerCounts();
                         }
-                        filterAndRenderFormResponses();
-                        syncKpisAndDrawerCounts();
                         return;
                     }
+                    if (e.target.closest('a')) return;
                     open();
                 });
-                card.addEventListener('keydown', (e) => {
+                row.addEventListener('keydown', (e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
                         open();
