@@ -997,14 +997,27 @@ const API_URL = (typeof window !== 'undefined' && (window.API_BASE || window.API
         // Helpers Captação de Clientes
         function getLeadDisplayName(response) {
             const data = response.response_data || response.responses || {};
-            const fromData = data.name || data.nome || data['Nome completo'] || data.nome_completo || data['Nome'];
-            return (response.responder_name || response.name || fromData || 'Cliente sem nome').toString().trim() || 'Cliente sem nome';
+            let fromField = '';
+            if (formFields && Array.isArray(formFields)) {
+                const nameField = formFields.find(f => /^(nome|name|nome completo)$/i.test((f.label || f.question || '').trim()));
+                if (nameField && data[nameField.id]) fromField = data[nameField.id];
+            }
+            const fromData = response.responder_name || response.name || fromField || data.name || data.nome || data['Nome completo'] || data.nome_completo || data['Nome'];
+            return (fromData || 'Cliente sem nome').toString().trim() || 'Cliente sem nome';
         }
 
         function getLeadContact(response) {
             const data = response.response_data || response.responses || {};
-            const email = response.responder_email || response.email || data.email || data.Email || data['E-mail'] || '';
-            const phone = response.responder_phone || response.phone || response.whatsapp ||
+            let phoneFromField = '';
+            let emailFromField = '';
+            if (formFields && Array.isArray(formFields)) {
+                const phoneField = formFields.find(f => /whatsapp|telefone|phone|celular/i.test((f.label || f.question || '').trim()));
+                if (phoneField && data[phoneField.id]) phoneFromField = data[phoneField.id];
+                const emailField = formFields.find(f => /email|e-mail/i.test((f.label || f.question || '').trim()));
+                if (emailField && data[emailField.id]) emailFromField = data[emailField.id];
+            }
+            const email = response.responder_email || response.email || emailFromField || data.email || data.Email || data['E-mail'] || '';
+            const phone = response.responder_phone || response.phone || response.whatsapp || phoneFromField ||
                 data.whatsapp || data.phone || data.telefone || data['Telefone/WhatsApp'] || data['Telefone'] || '';
             return { email: String(email || '').trim(), phone: String(phone || '').trim() };
         }
@@ -1212,36 +1225,169 @@ const API_URL = (typeof window !== 'undefined' && (window.API_BASE || window.API
                 ? (name.slice(0, 2).toUpperCase() || 'CL')
                 : name.split(/\s+/).filter(Boolean).slice(0, 2).map(p => p[0]).join('').toUpperCase();
 
-            const skipKeys = new Set(['name', 'nome', 'nome completo', 'nome_completo', 'email', 'e-mail', 'phone', 'telefone', 'whatsapp', 'telefone/whatsapp', 'cpf', 'cnpj', 'document', 'documento']);
-            const extraFields = [];
-            Object.entries(responsesData || {}).forEach(([key, value]) => {
-                const keyLower = String(key).toLowerCase();
-                if (skipKeys.has(keyLower)) return;
-                const label = (typeof getFieldLabel === 'function') ? getFieldLabel(key) : key;
-                const val = formatLeadFieldValue(value);
-                const isLong = String(val).length > 80;
-                extraFields.push(`<div class="lead-detail-field${isLong ? ' wide' : ''}"><div class="label">${escapeHtml(label)}</div><div class="value">${escapeHtml(val)}</div></div>`);
-            });
-
-            const mainFields = [];
-            mainFields.push(`<div class="lead-detail-field"><div class="label">Nome completo</div><div class="value">${escapeHtml(name)}</div></div>`);
-            if (cpf) mainFields.push(`<div class="lead-detail-field"><div class="label">CPF / Documento</div><div class="value">${escapeHtml(cpf)}</div></div>`);
-            if (phone) mainFields.push(`<div class="lead-detail-field"><div class="label">WhatsApp / Telefone</div><div class="value">${escapeHtml(phone)}</div></div>`);
-            if (email) mainFields.push(`<div class="lead-detail-field"><div class="label">Email</div><div class="value">${escapeHtml(email)}</div></div>`);
-            if (date) mainFields.push(`<div class="lead-detail-field"><div class="label">Data do cadastro</div><div class="value">${escapeHtml(date)}</div></div>`);
-
             const meta = getLeadMeta(response);
+
+            // Notas pastorais salvas por lead
+            const leadId = getLeadId(response);
+            const noteKey = 'lead_notes_' + leadId;
+            const savedNote = localStorage.getItem(noteKey) || '';
+
+            // Ações Rápidas
             const actions = [];
             if (phoneDigits) {
                 const wa = phoneDigits.startsWith('55') ? phoneDigits : ('55' + phoneDigits);
-                actions.push(`<a class="lead-action-btn" style="background:linear-gradient(135deg,#25D366,#128C7E);" href="https://wa.me/${wa}" target="_blank" rel="noopener"><i class="fab fa-whatsapp"></i> WhatsApp</a>`);
-                actions.push(`<a class="lead-action-btn" style="background:rgba(74,144,226,0.95);" href="tel:${phoneDigits}"><i class="fas fa-phone"></i> Ligar</a>`);
+                actions.push(`
+                    <a class="lead-action-btn wa-btn" href="https://wa.me/${wa}" target="_blank" rel="noopener">
+                        <i class="fab fa-whatsapp"></i> Conversar no WhatsApp
+                    </a>
+                `);
+                actions.push(`
+                    <a class="lead-action-btn phone-btn" href="tel:${phoneDigits}">
+                        <i class="fas fa-phone"></i> Ligar
+                    </a>
+                `);
+            }
+            actions.push(`
+                <button type="button" class="lead-action-btn status-btn ${meta.contacted ? 'contacted' : 'pending'}" id="lead-toggle-contacted">
+                    <i class="fas ${meta.contacted ? 'fa-check-circle' : 'fa-clock'}"></i>
+                    ${meta.contacted ? 'Já Contatado' : 'Marcar Contatado'}
+                </button>
+            `);
+            actions.push(`
+                <button type="button" class="lead-action-btn fav-btn ${meta.favorite ? 'active' : ''}" id="lead-toggle-favorite">
+                    <i class="fas fa-star"></i>
+                    ${meta.favorite ? 'Favorito' : 'Favoritar'}
+                </button>
+            `);
+
+            // Dados Principais de Contato
+            const mainFields = [];
+            mainFields.push(`
+                <div class="lead-detail-field">
+                    <div class="label"><i class="fas fa-user"></i> Nome Completo</div>
+                    <div class="value">${escapeHtml(name)}</div>
+                </div>
+            `);
+            if (phone) {
+                mainFields.push(`
+                    <div class="lead-detail-field">
+                        <div class="label"><i class="fab fa-whatsapp"></i> WhatsApp / Celular</div>
+                        <div class="value"><a href="https://wa.me/${phoneDigits.startsWith('55') ? phoneDigits : ('55' + phoneDigits)}" target="_blank" rel="noopener" style="color:#059669;text-decoration:none;font-weight:700;">${escapeHtml(phone)}</a></div>
+                    </div>
+                `);
+            } else {
+                mainFields.push(`
+                    <div class="lead-detail-field">
+                        <div class="label"><i class="fab fa-whatsapp"></i> WhatsApp / Celular</div>
+                        <div class="value text-unanswered">Não informado</div>
+                    </div>
+                `);
             }
             if (email) {
-                actions.push(`<a class="lead-action-btn" style="background:linear-gradient(135deg,#FFC700,#FFA500);color:#000;" href="mailto:${escapeHtml(email)}"><i class="fas fa-envelope"></i> Email</a>`);
+                mainFields.push(`
+                    <div class="lead-detail-field">
+                        <div class="label"><i class="fas fa-envelope"></i> E-mail</div>
+                        <div class="value"><a href="mailto:${escapeHtml(email)}" style="color:#2563eb;text-decoration:none;">${escapeHtml(email)}</a></div>
+                    </div>
+                `);
             }
-            actions.push(`<button type="button" class="lead-action-btn" id="lead-toggle-contacted" style="background:${meta.contacted ? 'rgba(37,211,102,0.25)' : 'rgba(255,255,255,0.08)'};color:${meta.contacted ? '#25D366' : '#ECECEC'};border:1px solid rgba(255,255,255,0.12);"><i class="fas fa-check"></i> ${meta.contacted ? 'Contatado' : 'Marcar contatado'}</button>`);
-            actions.push(`<button type="button" class="lead-action-btn" id="lead-toggle-favorite" style="background:${meta.favorite ? 'rgba(255,199,0,0.2)' : 'rgba(255,255,255,0.08)'};color:${meta.favorite ? '#FFC700' : '#ECECEC'};border:1px solid rgba(255,255,255,0.12);"><i class="fas fa-star"></i> ${meta.favorite ? 'Favorito' : 'Favoritar'}</button>`);
+            if (cpf) {
+                mainFields.push(`
+                    <div class="lead-detail-field">
+                        <div class="label"><i class="fas fa-id-card"></i> CPF / Documento</div>
+                        <div class="value">${escapeHtml(cpf)}</div>
+                    </div>
+                `);
+            }
+            if (date) {
+                mainFields.push(`
+                    <div class="lead-detail-field">
+                        <div class="label"><i class="fas fa-calendar-check"></i> Data do Cadastro</div>
+                        <div class="value">${escapeHtml(date)}</div>
+                    </div>
+                `);
+            }
+
+            // Questionário da Igreja — Ordenação Canônica por formFields
+            const questionFields = [];
+            const processedKeys = new Set();
+            const skipKeysInQuestions = new Set(['nome', 'name', 'nome completo', 'nome_completo']);
+
+            if (formFields && Array.isArray(formFields) && formFields.length > 0) {
+                formFields.forEach((f, idx) => {
+                    const fid = String(f.id || '');
+                    processedKeys.add(fid);
+                    processedKeys.add(fid + '_text');
+
+                    const rawLabel = (f.label || f.question || f.title || f.name || `Pergunta ${idx + 1}`).trim();
+                    const labelLower = rawLabel.toLowerCase();
+
+                    // Se for o campo nome e já estiver em destaque nos dados principais, pula para não duplicar
+                    if (skipKeysInQuestions.has(labelLower)) return;
+
+                    let rawVal = responsesData[fid];
+                    if (rawVal === undefined) {
+                        const matchKey = Object.keys(responsesData).find(k => k.toLowerCase() === labelLower || k.replace(/^field[_-]?/i, '') === fid.replace(/^field[_-]?/i, ''));
+                        if (matchKey) rawVal = responsesData[matchKey];
+                    }
+
+                    const followUpVal = responsesData[fid + '_text'];
+                    const isUnanswered = (rawVal == null || rawVal === '' || rawVal === '—');
+                    let contentHtml = '';
+
+                    if (isUnanswered) {
+                        contentHtml = `<span class="badge-not-informed"><i class="fas fa-minus-circle"></i> Não informado</span>`;
+                    } else if (Array.isArray(rawVal)) {
+                        contentHtml = `
+                            <div class="tag-list">
+                                ${rawVal.map(item => `<span class="tag-pill"><i class="fas fa-check-circle"></i> ${escapeHtml(item)}</span>`).join('')}
+                            </div>
+                        `;
+                    } else {
+                        const strVal = String(rawVal).trim();
+                        if (strVal.toLowerCase() === 'sim') {
+                            contentHtml = `<span class="badge-answer-yes"><i class="fas fa-check"></i> Sim</span>`;
+                        } else if (strVal.toLowerCase() === 'não' || strVal.toLowerCase() === 'nao') {
+                            contentHtml = `<span class="badge-answer-no"><i class="fas fa-times"></i> Não</span>`;
+                        } else {
+                            contentHtml = `<div class="value-text">${escapeHtml(strVal)}</div>`;
+                        }
+
+                        if (followUpVal && String(followUpVal).trim()) {
+                            const subLabel = f.followUpLabel || f.placeholder || 'Detalhes';
+                            contentHtml += `
+                                <div class="sub-value-note">
+                                    <i class="fas fa-level-up-alt fa-rotate-90"></i>
+                                    <strong>${escapeHtml(subLabel)}:</strong> ${escapeHtml(followUpVal)}
+                                </div>
+                            `;
+                        }
+                    }
+
+                    questionFields.push(`
+                        <div class="lead-detail-field ${Array.isArray(rawVal) && rawVal.length > 1 ? 'wide' : ''}">
+                            <div class="label">${escapeHtml(rawLabel)}</div>
+                            <div class="value">${contentHtml}</div>
+                        </div>
+                    `);
+                });
+            }
+
+            // Exibir campos adicionais do JSON que não foram cobertos pelo formFields
+            Object.entries(responsesData || {}).forEach(([key, value]) => {
+                const keyLower = String(key).toLowerCase();
+                if (processedKeys.has(key) || key.endsWith('_text')) return;
+                if (['name', 'nome', 'nome completo', 'nome_completo', 'email', 'e-mail', 'phone', 'telefone', 'whatsapp', 'cpf', 'cnpj'].includes(keyLower)) return;
+                const val = formatLeadFieldValue(value);
+                if (!val || val === '—') return;
+                const label = getFieldLabel(key);
+                questionFields.push(`
+                    <div class="lead-detail-field">
+                        <div class="label">${escapeHtml(label)}</div>
+                        <div class="value"><div class="value-text">${escapeHtml(val)}</div></div>
+                    </div>
+                `);
+            });
 
             const overlay = document.createElement('div');
             overlay.id = 'lead-detail-overlay';
@@ -1252,23 +1398,51 @@ const API_URL = (typeof window !== 'undefined' && (window.API_BASE || window.API
                         <button type="button" class="lead-back-btn" id="lead-detail-close">
                             <i class="fas fa-arrow-left"></i> Voltar à lista
                         </button>
-                        <div style="color:#A1A1A1;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;">Ficha do cliente</div>
+                        <div class="lead-topbar-title">FICHA DO CLIENTE / VISITANTE</div>
+                        <button type="button" class="lead-print-btn" id="lead-detail-print" title="Imprimir esta ficha">
+                            <i class="fas fa-print"></i> Imprimir
+                        </button>
                     </div>
+
                     <div class="lead-detail-hero">
                         <div class="lead-avatar">${escapeHtml(initials)}</div>
-                        <h1>${escapeHtml(name)}</h1>
-                        <div class="lead-sub">${date ? ('Cadastrado em ' + escapeHtml(date)) : 'Cliente captado via King Forms'}</div>
+                        <div class="lead-hero-info">
+                            <h1>${escapeHtml(name)}</h1>
+                            <div class="lead-hero-meta">
+                                <span class="lead-status-pill ${meta.contacted ? 'done' : 'pending'}">
+                                    <i class="fas ${meta.contacted ? 'fa-check-circle' : 'fa-clock'}"></i>
+                                    ${meta.contacted ? 'Já Contatado' : 'Aguardando Contato'}
+                                </span>
+                                ${date ? `<span class="lead-date-pill"><i class="fas fa-calendar-alt"></i> Cadastrado em ${escapeHtml(date)}</span>` : ''}
+                            </div>
+                        </div>
                     </div>
-                    <div class="lead-action-row">${actions.join('') || '<span style="color:#A1A1A1;font-size:13px;">Sem contato rápido disponível</span>'}</div>
+
+                    <div class="lead-action-row">${actions.join('')}</div>
+
                     <div class="lead-detail-section">
-                        <div class="lead-detail-section-title"><i class="fas fa-id-card"></i> Dados principais</div>
+                        <div class="lead-detail-section-title"><i class="fas fa-id-card"></i> Dados de Contato &amp; Identificação</div>
                         <div class="lead-detail-grid">${mainFields.join('')}</div>
                     </div>
-                    ${extraFields.length ? `
+
+                    ${questionFields.length ? `
                     <div class="lead-detail-section">
-                        <div class="lead-detail-section-title"><i class="fas fa-folder-open"></i> Respostas do formulário</div>
-                        <div class="lead-detail-grid">${extraFields.join('')}</div>
+                        <div class="lead-detail-section-title"><i class="fas fa-church"></i> Respostas do Formulário / Relatório da Igreja</div>
+                        <div class="lead-detail-grid">${questionFields.join('')}</div>
                     </div>` : ''}
+
+                    <div class="lead-detail-section">
+                        <div class="lead-detail-section-title"><i class="fas fa-clipboard-list"></i> Anotações da Equipe / Acompanhamento Pastoral</div>
+                        <div class="lead-notes-box">
+                            <textarea id="lead-notes-input" class="lead-notes-textarea" placeholder="Digite aqui anotações sobre o visitante (ex: ligado dia 23, agendada visita, pedidos de oração)...">${escapeHtml(savedNote)}</textarea>
+                            <div class="lead-notes-footer">
+                                <span class="lead-notes-status" id="lead-notes-status">${savedNote ? 'Anotações salvas' : 'Sem anotações'}</span>
+                                <button type="button" class="btn-save-note" id="lead-save-note-btn">
+                                    <i class="fas fa-save"></i> Salvar Anotações
+                                </button>
+                            </div>
+                        </div>
+                    </div>
                 </div>
             `;
             document.body.appendChild(overlay);
@@ -1279,18 +1453,46 @@ const API_URL = (typeof window !== 'undefined' && (window.API_BASE || window.API
                 document.body.style.overflow = '';
             };
             overlay.querySelector('#lead-detail-close')?.addEventListener('click', close);
+            overlay.querySelector('#lead-detail-print')?.addEventListener('click', () => {
+                window.print();
+            });
+
+            // Toggle Contatado
             overlay.querySelector('#lead-toggle-contacted')?.addEventListener('click', () => {
                 const next = !getLeadMeta(response).contacted;
                 setLeadMeta(response, { contacted: next });
                 openLeadDetailModal(response);
                 filterAndRenderFormResponses();
+                if (typeof syncKpisAndDrawerCounts === 'function') syncKpisAndDrawerCounts();
             });
+
+            // Toggle Favorito
             overlay.querySelector('#lead-toggle-favorite')?.addEventListener('click', () => {
                 const next = !getLeadMeta(response).favorite;
                 setLeadMeta(response, { favorite: next });
                 openLeadDetailModal(response);
                 filterAndRenderFormResponses();
+                if (typeof syncKpisAndDrawerCounts === 'function') syncKpisAndDrawerCounts();
             });
+
+            // Salvar anotações
+            const noteInput = overlay.querySelector('#lead-notes-input');
+            const saveBtn = overlay.querySelector('#lead-save-note-btn');
+            const noteStatus = overlay.querySelector('#lead-notes-status');
+            if (saveBtn && noteInput) {
+                saveBtn.addEventListener('click', () => {
+                    localStorage.setItem(noteKey, noteInput.value.trim());
+                    if (noteStatus) {
+                        noteStatus.textContent = 'Salvo com sucesso!';
+                        noteStatus.style.color = '#059669';
+                        setTimeout(() => {
+                            noteStatus.textContent = 'Anotações salvas';
+                            noteStatus.style.color = '';
+                        }, 2000);
+                    }
+                });
+            }
+
             document.addEventListener('keydown', function onEsc(ev) {
                 if (ev.key === 'Escape') {
                     close();
@@ -1327,7 +1529,96 @@ const API_URL = (typeof window !== 'undefined' && (window.API_BASE || window.API
             }
 
             ensureLeadToolbar();
+            initHamburgerDrawer();
+            syncKpisAndDrawerCounts();
+            filterAndRenderFormResponses();
+        }
 
+        let hamburgerDrawerInitialized = false;
+        function initHamburgerDrawer() {
+            if (hamburgerDrawerInitialized) return;
+            hamburgerDrawerInitialized = true;
+
+            const btnHamburger = document.getElementById('btn-hamburger');
+            const drawerSidebar = document.getElementById('drawer-sidebar');
+            const drawerOverlay = document.getElementById('drawer-overlay');
+            const drawerClose = document.getElementById('drawer-close');
+
+            if (!btnHamburger || !drawerSidebar) return;
+
+            const openDrawer = () => {
+                drawerSidebar.classList.add('open');
+                if (drawerOverlay) drawerOverlay.classList.remove('ck-hidden');
+                document.body.style.overflow = 'hidden';
+            };
+
+            const closeDrawer = () => {
+                drawerSidebar.classList.remove('open');
+                if (drawerOverlay) drawerOverlay.classList.add('ck-hidden');
+                document.body.style.overflow = '';
+            };
+
+            btnHamburger.onclick = openDrawer;
+            if (drawerClose) drawerClose.onclick = closeDrawer;
+            if (drawerOverlay) drawerOverlay.onclick = closeDrawer;
+
+            // Navegação de abas pelo Drawer
+            document.querySelectorAll('[data-drawer-tab]').forEach(btn => {
+                btn.onclick = () => {
+                    const tab = btn.dataset.drawerTab;
+                    document.querySelectorAll('[data-drawer-tab]').forEach(b => b.classList.remove('active'));
+                    btn.classList.add('active');
+                    currentFilter = tab;
+                    const pageTab = document.querySelector(`.tab-btn[data-tab="${tab}"]`);
+                    if (pageTab) {
+                        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+                        pageTab.classList.add('active');
+                    }
+                    filterAndRenderFormResponses();
+                    closeDrawer();
+                };
+            });
+
+            // Filtros de status pelo Drawer
+            document.querySelectorAll('[data-drawer-status]').forEach(btn => {
+                btn.onclick = () => {
+                    const status = btn.dataset.drawerStatus;
+                    leadStatusFilter = status;
+                    ensureLeadToolbar();
+                    filterAndRenderFormResponses();
+                    closeDrawer();
+                };
+            });
+
+            // Botões de ação do Drawer
+            const drawerPdfBtn = document.getElementById('drawer-btn-pdf');
+            if (drawerPdfBtn) {
+                drawerPdfBtn.onclick = () => {
+                    closeDrawer();
+                    exportFormResponsesPDF();
+                };
+            }
+
+            const drawerCsvBtn = document.getElementById('drawer-btn-csv');
+            if (drawerCsvBtn) {
+                drawerCsvBtn.onclick = () => {
+                    closeDrawer();
+                    exportToCSV();
+                };
+            }
+
+            const drawerPublicBtn = document.getElementById('drawer-btn-public');
+            if (drawerPublicBtn) {
+                drawerPublicBtn.onclick = () => {
+                    closeDrawer();
+                    const urlParams = new URLSearchParams(window.location.search);
+                    const formId = urlParams.get('itemId');
+                    if (formId) window.open(`/formulario/${formId}`, '_blank');
+                };
+            }
+        }
+
+        function syncKpisAndDrawerCounts() {
             const loaded = allData.length;
             const serverTotal = Number(window.__formResponsesMeta?.total);
             const total = Number.isFinite(serverTotal) && serverTotal > 0 ? serverTotal : loaded;
@@ -1344,48 +1635,41 @@ const API_URL = (typeof window !== 'undefined' && (window.API_BASE || window.API
             const weekResponses = allData.filter(r => new Date(r.submitted_at || r.created_at) >= weekAgo);
             const monthResponses = allData.filter(r => new Date(r.submitted_at || r.created_at) >= monthAgo);
 
-            const withEmail = allData.filter(r => !!getLeadContact(r).email).length;
-            const withPhone = allData.filter(r => !!getLeadContact(r).phone).length;
+            const pendingCount = allData.filter(r => !getLeadMeta(r).contacted).length;
+            const contactedCount = allData.filter(r => !!getLeadMeta(r).contacted).length;
+            const favoriteCount = allData.filter(r => !!getLeadMeta(r).favorite).length;
 
             const setCount = (id, val) => {
                 const el = document.getElementById(id);
                 if (el) el.textContent = val;
             };
+
+            // KPI Header Cards
+            setCount('kpi-total-val', total);
+            setCount('kpi-today-val', todayResponses.length);
+            setCount('kpi-pending-val', pendingCount);
+            setCount('kpi-contacted-val', contactedCount);
+
+            // Tab Counts
             setCount('tab-count-all', total);
             setCount('tab-count-today', todayResponses.length);
             setCount('tab-count-week', weekResponses.length);
             setCount('tab-count-month', monthResponses.length);
 
-            const statsGrid = document.getElementById('stats-grid');
-            if (statsGrid) {
-                statsGrid.style.display = 'grid';
-                statsGrid.style.visibility = 'visible';
-                statsGrid.innerHTML = `
-                <div class="stat-card purple">
-                    <div class="stat-content">
-                        <i class="fas fa-user-plus" style="font-size: 1.5rem;"></i>
-                        <div class="stat-value">${total}</div>
-                    </div>
-                    <div class="stat-label">Clientes captados${serverTotal > loaded ? ` (${loaded} carregados)` : ''}</div>
-                </div>
-                <div class="stat-card blue">
-                    <div class="stat-content">
-                        <i class="fas fa-envelope" style="font-size: 1.5rem;"></i>
-                        <div class="stat-value">${withEmail}</div>
-                    </div>
-                    <div class="stat-label">Com Email</div>
-                </div>
-                <div class="stat-card green">
-                    <div class="stat-content">
-                        <i class="fab fa-whatsapp" style="font-size: 1.5rem;"></i>
-                        <div class="stat-value">${withPhone}</div>
-                    </div>
-                    <div class="stat-label">Com WhatsApp</div>
-                </div>
-            `;
-            }
+            // Drawer Badges
+            setCount('drawer-badge-all', total);
+            setCount('drawer-badge-today', todayResponses.length);
+            setCount('drawer-badge-week', weekResponses.length);
+            setCount('drawer-badge-month', monthResponses.length);
+            setCount('drawer-badge-pending', pendingCount);
+            setCount('drawer-badge-contacted', contactedCount);
+            setCount('drawer-badge-favorite', favoriteCount);
 
-            filterAndRenderFormResponses();
+            const kpiGrid = document.getElementById('lead-kpi-grid');
+            if (kpiGrid) kpiGrid.classList.remove('ck-hidden');
+
+            const statsGrid = document.getElementById('stats-grid');
+            if (statsGrid) statsGrid.style.display = 'none';
         }
 
         // Filtrar e renderizar respostas de formulário (Captação)
@@ -1464,6 +1748,7 @@ const API_URL = (typeof window !== 'undefined' && (window.API_BASE || window.API
             setLeadResultCount(filtered.length, Number.isFinite(serverTotal) && serverTotal > 0 ? serverTotal : allData.length);
             renderFormResponseItems(filtered);
             syncFormResponsesLoadMoreBtn();
+            syncKpisAndDrawerCounts();
         }
 
         // Renderizar itens de Captação de Clientes
@@ -1480,15 +1765,16 @@ const API_URL = (typeof window !== 'undefined' && (window.API_BASE || window.API
                     empty.style.display = 'block';
                     const title = empty.querySelector('.empty-title');
                     const text = empty.querySelector('.empty-text');
-                    if (title) title.textContent = 'Nenhum cliente neste filtro';
-                    if (text) text.textContent = 'Tente outro período, status ou busque por nome, CPF ou WhatsApp.';
+                    if (title) title.textContent = 'Nenhum visitante neste filtro';
+                    if (text) text.textContent = 'Tente outro período, status ou busque por nome, telefone ou bairro.';
                 }
                 container.innerHTML = '';
                 return;
             }
 
             document.getElementById('content').style.display = 'block';
-            document.getElementById('empty').style.display = 'none';
+            const empty = document.getElementById('empty');
+            if (empty) empty.style.display = 'none';
 
             window.__leadResponsesCache = responses;
 
@@ -1514,47 +1800,75 @@ const API_URL = (typeof window !== 'undefined' && (window.API_BASE || window.API
                 const meta = getLeadMeta(response);
                 const leader = getLeadLeaderValue(response);
                 const responsesData = response.response_data || response.responses || {};
-                const extraPreview = Object.entries(responsesData)
-                    .filter(([k]) => {
-                        const kl = String(k).toLowerCase();
-                        return !['name', 'nome', 'nome completo', 'nome_completo', 'email', 'e-mail', 'phone', 'telefone', 'whatsapp', 'telefone/whatsapp'].includes(kl);
-                    })
-                    .slice(0, 2)
-                    .map(([k, v]) => {
-                        const label = (typeof getFieldLabel === 'function') ? getFieldLabel(k) : k;
-                        return `${label}: ${formatLeadFieldValue(v)}`;
-                    })
-                    .join(' Â· ');
+                const phoneDigits = digitsOnly(phone);
+
+                // Badges inteligentes da igreja
+                const badges = [];
+                badges.push(`
+                    <span class="lead-status-pill ${meta.contacted ? 'done' : 'pending'}">
+                        <i class="fas ${meta.contacted ? 'fa-check-circle' : 'fa-clock'}"></i>
+                        ${meta.contacted ? 'Já Contatado' : 'Aguardando Contato'}
+                    </span>
+                `);
+
+                if (formFields && formFields.length) {
+                    const fPrimeira = formFields.find(f => /primeira vez/i.test(f.label || f.question || ''));
+                    if (fPrimeira && responsesData[fPrimeira.id]) {
+                        const val = responsesData[fPrimeira.id];
+                        badges.push(`<span class="lead-tag-pill ${val === 'Sim' ? 'accent' : 'subtle'}">1ª vez: ${escapeHtml(val)}</span>`);
+                    }
+                    const fFaixa = formFields.find(f => /faixa et[áa]ria/i.test(f.label || f.question || ''));
+                    if (fFaixa && responsesData[fFaixa.id]) {
+                        badges.push(`<span class="lead-tag-pill info">${escapeHtml(responsesData[fFaixa.id])}</span>`);
+                    }
+                    const fBairro = formFields.find(f => /bairro/i.test(f.label || f.question || ''));
+                    if (fBairro && responsesData[fBairro.id]) {
+                        badges.push(`<span class="lead-tag-pill muted"><i class="fas fa-map-marker-alt"></i> ${escapeHtml(responsesData[fBairro.id])}</span>`);
+                    }
+                    const fInteresses = formFields.find(f => /interesses/i.test(f.label || f.question || ''));
+                    if (fInteresses && responsesData[fInteresses.id]) {
+                        const arr = Array.isArray(responsesData[fInteresses.id]) ? responsesData[fInteresses.id] : [responsesData[fInteresses.id]];
+                        if (arr.length) badges.push(`<span class="lead-tag-pill highlight"><i class="fas fa-heart"></i> ${escapeHtml(arr[0])}${arr.length > 1 ? ' +' + (arr.length - 1) : ''}</span>`);
+                    }
+                }
+
+                if (leader) {
+                    badges.push(`<span class="lead-tag-pill muted"><i class="fas fa-user-tie"></i> ${escapeHtml(leader)}</span>`);
+                }
 
                 const idx = flatIndex++;
                 const classes = ['item-card', 'lead-card'];
                 if (meta.contacted) classes.push('contacted');
                 if (meta.favorite) classes.push('favorited');
 
+                let waBtnHtml = '';
+                if (phoneDigits) {
+                    const wa = phoneDigits.startsWith('55') ? phoneDigits : ('55' + phoneDigits);
+                    waBtnHtml = `<a class="lead-mini-btn on-wa" href="https://wa.me/${wa}" target="_blank" rel="noopener" title="Conversar no WhatsApp" onclick="event.stopPropagation()"><i class="fab fa-whatsapp"></i></a>`;
+                }
+
                 html += `
                     <div class="${classes.join(' ')}" data-lead-index="${idx}" role="button" tabindex="0">
                         <div class="item-header">
-                            <h4 class="item-title" style="display:flex;align-items:center;gap:10px;flex:1;min-width:0;">
-                                <span style="width:36px;height:36px;border-radius:10px;background:rgba(255,199,0,0.15);color:#FFC700;display:inline-flex;align-items:center;justify-content:center;font-weight:800;flex-shrink:0;">${escapeHtml(letter)}</span>
-                                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(name)}</span>
+                            <h4 class="item-title" style="display:flex;align-items:center;gap:12px;flex:1;min-width:0;">
+                                <span class="lead-avatar-circle">${escapeHtml(letter)}</span>
+                                <div class="lead-name-block">
+                                    <span class="lead-name-text">${escapeHtml(name)}</span>
+                                    ${date ? `<span class="lead-date-sub"><i class="fas fa-clock"></i> ${escapeHtml(date)}</span>` : ''}
+                                </div>
                             </h4>
                             <div class="lead-mini-actions">
+                                ${waBtnHtml}
                                 <button type="button" class="lead-mini-btn ${meta.favorite ? 'on-star' : ''}" data-action="favorite" title="Favoritar"><i class="fas fa-star"></i></button>
                                 <button type="button" class="lead-mini-btn ${meta.contacted ? 'on-check' : ''}" data-action="contacted" title="Marcar contatado"><i class="fas fa-check"></i></button>
                             </div>
                         </div>
                         <div class="item-details">
-                            <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
-                                <span class="lead-status-pill ${meta.contacted ? 'done' : 'pending'}">
-                                    <i class="fas ${meta.contacted ? 'fa-check-circle' : 'fa-clock'}"></i>
-                                    ${meta.contacted ? 'Contatado' : 'Pendente'}
-                                </span>
-                                ${leader ? `<span class="lead-status-pill pending"><i class="fas fa-user-tie"></i> ${escapeHtml(leader)}</span>` : ''}
+                            <div class="lead-badges-row">${badges.join('')}</div>
+                            <div class="lead-contact-row">
+                                ${phone ? `<a href="tel:${phoneDigits}" class="lead-contact-chip phone" onclick="event.stopPropagation()"><i class="fas fa-phone-alt"></i> ${escapeHtml(phone)}</a>` : ''}
+                                ${email ? `<a href="mailto:${escapeHtml(email)}" class="lead-contact-chip email" onclick="event.stopPropagation()"><i class="fas fa-envelope"></i> ${escapeHtml(email)}</a>` : ''}
                             </div>
-                            ${email ? `<div><i class="fas fa-envelope"></i> ${escapeHtml(email)}</div>` : ''}
-                            ${phone ? `<div><i class="fab fa-whatsapp"></i> ${escapeHtml(phone)}</div>` : ''}
-                            ${date ? `<div><i class="fas fa-clock"></i> ${escapeHtml(date)}</div>` : ''}
-                            ${extraPreview ? `<div class="lead-card-preview">${escapeHtml(extraPreview)}</div>` : '<div class="lead-card-preview">Toque para abrir a ficha completa</div>'}
                         </div>
                     </div>
                 `;
@@ -1582,6 +1896,7 @@ const API_URL = (typeof window !== 'undefined' && (window.API_BASE || window.API
                             setLeadMeta(item, { contacted: !getLeadMeta(item).contacted });
                         }
                         filterAndRenderFormResponses();
+                        syncKpisAndDrawerCounts();
                         return;
                     }
                     open();
@@ -1775,93 +2090,68 @@ const API_URL = (typeof window !== 'undefined' && (window.API_BASE || window.API
             }
         }
         
-        // Função para obter label do campo pelo ID
+        // Função para obter label do campo pelo ID com correspondência canônica por ID exato
         function getFieldLabel(fieldId) {
-            const fieldIdStr = fieldId.toString();
+            if (!fieldId) return 'Campo';
+            const fieldIdStr = fieldId.toString().trim();
             
             // Se não tiver formFields, tentar formatar o ID de forma amigável
             if (!formFields || !Array.isArray(formFields) || formFields.length === 0) {
-                // Se for apenas um número, retornar "Campo [número]"
                 if (/^\d+$/.test(fieldIdStr)) {
                     return `Campo ${fieldIdStr}`;
                 }
-                return fieldIdStr.replace(/^field_\d+_/, '').replace(/^field_/, '').replace(/_/g, ' ') || 'Campo';
+                return fieldIdStr.replace(/^field[_-]?\d*[_-]?/i, '').replace(/[_-]/g, ' ') || 'Campo';
             }
             
-            // PRIORIDADE 1: ID no formato "field_TIMESTAMP_INDEX" (ex: "field_1768361340392_0")
-            // Extrair o último número após o último underscore
-            const timestampMatch = fieldIdStr.match(/field[_-]\d+[_-](\d+)$/i);
-            if (timestampMatch && timestampMatch[1]) {
-                const index = parseInt(timestampMatch[1]);
-                if (index >= 0 && index < formFields.length) {
-                    const field = formFields[index];
-                    if (field) {
-                        const label = field.label || field.question || field.placeholder || field.name || field.title || `Campo ${index + 1}`;
-                        return label;
-                    }
-                }
-            }
-            
-            // PRIORIDADE 2: ID é apenas um número (0, 1, 2, etc) - buscar pelo índice
-            if (/^\d+$/.test(fieldIdStr)) {
-                const index = parseInt(fieldIdStr);
-                if (index >= 0 && index < formFields.length) {
-                    const field = formFields[index];
-                    if (field) {
-                        // Tentar label, question, placeholder, ou name
-                        const label = field.label || field.question || field.placeholder || field.name || field.title || `Campo ${index + 1}`;
-                        return label;
-                    }
-                } else {
-                }
-            }
-            
-            // PRIORIDADE 3: ID é "field_0", "field_1", etc - extrair o número e buscar pelo índice
-            const match = fieldIdStr.match(/field[_-](\d+)$/i);
-            if (match && match[1]) {
-                const index = parseInt(match[1]);
-                if (index >= 0 && index < formFields.length) {
-                    const field = formFields[index];
-                    if (field) {
-                        return field.label || field.question || field.name || `Campo ${index + 1}`;
-                    }
-                }
-            }
-            
-            // PRIORIDADE 4: Tentar encontrar pelo ID exato
-            let field = formFields.find(f => {
-                const fId = (f.id || '').toString();
-                return fId === fieldIdStr || fId === `field_${fieldIdStr}` || fId === `field${fieldIdStr}`;
-            });
+            // PRIORIDADE 1: Match por ID exato (sempre confiável e canônico)
+            let field = formFields.find(f => (f.id || '').toString() === fieldIdStr);
             if (field) {
-                return field.label || field.question || field.name || fieldIdStr;
+                return (field.label || field.question || field.title || field.name || field.placeholder || fieldIdStr).trim();
+            }
+
+            // PRIORIDADE 2: Campos condicionais/follow-up de texto (ex: field_..._0_text ou ${parentId}_text)
+            if (fieldIdStr.endsWith('_text')) {
+                const parentId = fieldIdStr.slice(0, -5);
+                const parentField = formFields.find(f => (f.id || '').toString() === parentId);
+                if (parentField) {
+                    const subLabel = parentField.followUpLabel || parentField.placeholder || 'Detalhes';
+                    return `${parentField.label || parentField.question || 'Resposta'} — ${subLabel}`.trim();
+                }
             }
             
-            // PRIORIDADE 5: Tentar encontrar pelo ID sem prefixo
-            const fieldIdClean = fieldIdStr.replace(/^field[_-]?\d+[_-]?/i, '').replace(/[_-]/g, '');
+            // PRIORIDADE 3: ID com/sem prefixo field_
+            const fieldIdClean = fieldIdStr.replace(/^field[_-]?/i, '');
             field = formFields.find(f => {
-                const fId = (f.id || '').toString().replace(/^field[_-]?/i, '').replace(/[_-]/g, '');
-                return fId === fieldIdClean;
+                const fIdClean = (f.id || '').toString().replace(/^field[_-]?/i, '');
+                return fIdClean === fieldIdClean;
             });
             if (field) {
-                return field.label || field.question || field.name || fieldIdStr;
+                return (field.label || field.question || field.title || field.name || fieldIdStr).trim();
             }
             
-            // PRIORIDADE 6: Tentar encontrar pelo label (se o fieldId for parecido com algum label)
-            const fieldIdLower = fieldIdStr.toLowerCase();
+            // PRIORIDADE 4: Match por nome ou label aproximado
+            const fieldIdLower = fieldIdStr.toLowerCase().replace(/[\W_]+/g, ' ').trim();
             field = formFields.find(f => {
-                const label = (f.label || f.question || f.name || '').toLowerCase();
-                return label.includes(fieldIdLower) || fieldIdLower.includes(label);
+                const label = (f.label || f.question || f.name || '').toLowerCase().replace(/[\W_]+/g, ' ').trim();
+                return label && (label === fieldIdLower || label.includes(fieldIdLower) || fieldIdLower.includes(label));
             });
             if (field) {
-                return field.label || field.question || field.name || fieldIdStr;
+                return (field.label || field.question || field.name || fieldIdStr).trim();
             }
             
-            // Se não encontrou, retornar o ID formatado
+            // PRIORIDADE 5: Se for puramente numérico ("0", "1", "2") e coincidir com index válido
             if (/^\d+$/.test(fieldIdStr)) {
-                return `Campo ${parseInt(fieldIdStr) + 1}`;
+                const idx = parseInt(fieldIdStr, 10);
+                if (idx >= 0 && idx < formFields.length) {
+                    const f = formFields[idx];
+                    if (f && (f.label || f.question)) {
+                        return (f.label || f.question).trim();
+                    }
+                }
+                return `Campo ${idx + 1}`;
             }
-            return fieldIdStr.replace(/^field[_-]?\d+[_-]?/i, '').replace(/[_-]/g, ' ') || 'Campo';
+
+            return fieldIdStr.replace(/^field[_-]?\d*[_-]?/i, '').replace(/[_-]/g, ' ') || 'Campo';
         }
         
         // ==========================================
@@ -5514,10 +5804,91 @@ const API_URL = (typeof window !== 'undefined' && (window.API_BASE || window.API
         }
         
         function exportFormResponsesPDF() {
-            const { jsPDF } = window.jspdf;
-            const doc = new jsPDF();
-            doc.text('Exportação de respostas em PDF - Em desenvolvimento', 14, 20);
-            doc.save('respostas.pdf');
+            const list = window.__leadResponsesCache || allData || [];
+            if (!list.length) {
+                alert('Nenhum registro para exportar.');
+                return;
+            }
+
+            if (window.jspdf && window.jspdf.jsPDF) {
+                try {
+                    const { jsPDF } = window.jspdf;
+                    const doc = new jsPDF('p', 'mm', 'a4');
+                    const formTitle = document.getElementById('page-title')?.textContent?.trim() || 'Relatório de Visitantes';
+                    const nowStr = new Date().toLocaleString('pt-BR');
+
+                    // Cabeçalho institucional
+                    doc.setFillColor(15, 23, 42); // Slate 900
+                    doc.rect(0, 0, 210, 26, 'F');
+                    doc.setTextColor(255, 255, 255);
+                    doc.setFontSize(15);
+                    doc.setFont(undefined, 'bold');
+                    doc.text('KING FORMS — ' + formTitle.toUpperCase(), 14, 13);
+                    doc.setFontSize(8.5);
+                    doc.setFont(undefined, 'normal');
+                    doc.text(`Emissão: ${nowStr}   •   Total de Cadastros: ${list.length}`, 14, 20);
+
+                    let y = 34;
+                    doc.setTextColor(15, 23, 42);
+
+                    list.forEach((item, index) => {
+                        if (y > 265) {
+                            doc.addPage();
+                            y = 18;
+                        }
+
+                        const name = getLeadDisplayName(item);
+                        const { phone, email } = getLeadContact(item);
+                        const data = item.response_data || item.responses || {};
+                        const date = item.submitted_at ? new Date(item.submitted_at).toLocaleString('pt-BR') : '';
+                        const meta = getLeadMeta(item);
+
+                        // Card de cada visitante
+                        doc.setFillColor(248, 250, 252);
+                        doc.roundedRect(12, y, 186, 24, 2, 2, 'F');
+                        doc.setDrawColor(226, 232, 240);
+                        doc.roundedRect(12, y, 186, 24, 2, 2, 'S');
+
+                        doc.setFont(undefined, 'bold');
+                        doc.setFontSize(10.5);
+                        doc.setTextColor(15, 23, 42);
+                        doc.text(`${index + 1}. ${name}`, 16, y + 6);
+
+                        doc.setFont(undefined, 'normal');
+                        doc.setFontSize(8.5);
+                        doc.setTextColor(71, 85, 105);
+                        const contactInfo = `WhatsApp: ${phone || 'Não informado'}   •   Cadastro: ${date}   •   Status: ${meta.contacted ? 'Contatado' : 'Pendente'}`;
+                        doc.text(contactInfo, 16, y + 12);
+
+                        // Resumo das respostas do formulário
+                        const summaryParts = [];
+                        if (formFields && formFields.length) {
+                            formFields.forEach(f => {
+                                const val = data[f.id];
+                                if (val && !/nome/i.test(f.label || '')) {
+                                    const l = (f.label || '').replace(/\?/g, '');
+                                    const v = Array.isArray(val) ? val.join(', ') : String(val);
+                                    if (v.length < 35) summaryParts.push(`${l}: ${v}`);
+                                }
+                            });
+                        }
+                        const summaryText = summaryParts.slice(0, 3).join('   |   ') || (email ? `Email: ${email}` : 'Ficha completa disponível no sistema');
+                        doc.setFontSize(8);
+                        doc.setTextColor(100, 116, 139);
+                        doc.text(summaryText.slice(0, 115), 16, y + 18);
+
+                        y += 27;
+                    });
+
+                    doc.save(`relatorio-visitantes-${new Date().toISOString().split('T')[0]}.pdf`);
+                    return;
+                } catch (e) {
+                    console.warn('[exportFormResponsesPDF] Falha ao gerar com jsPDF, abrindo janela de impressão:', e);
+                }
+            }
+
+            // Fallback de impressão nativa
+            window.print();
         }
         
         // Exportar CSV

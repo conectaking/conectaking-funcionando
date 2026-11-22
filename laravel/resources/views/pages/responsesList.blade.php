@@ -10,16 +10,124 @@
     @vite(['resources/css/fontawesome.css', 'resources/js/pages/responsesList.js'])
 </head>
 <body>
+    <!-- Drawer Overlay e Sidebar Lateral (Menu Hambúrguer) -->
+    <div id="drawer-overlay" class="drawer-overlay ck-hidden"></div>
+    <aside id="drawer-sidebar" class="drawer-sidebar">
+        <div class="drawer-header">
+            <div class="drawer-brand">
+                <span class="drawer-logo-badge"><i class="fas fa-crown"></i></span>
+                <div>
+                    <h3 id="drawer-form-title">King Forms</h3>
+                    <span class="drawer-subtitle">Captação &amp; Respostas</span>
+                </div>
+            </div>
+            <button id="drawer-close" class="drawer-close-btn" type="button" aria-label="Fechar Menu">
+                <i class="fas fa-times"></i>
+            </button>
+        </div>
+        <div class="drawer-nav">
+            <div class="drawer-section-title">PERÍODO / FILTROS</div>
+            <button class="drawer-link active" data-drawer-tab="all" type="button">
+                <i class="fas fa-users"></i>
+                <span>Todas as Captações</span>
+                <span class="drawer-badge" id="drawer-badge-all">0</span>
+            </button>
+            <button class="drawer-link" data-drawer-tab="today" type="button">
+                <i class="fas fa-bolt"></i>
+                <span>Cadastrados Hoje</span>
+                <span class="drawer-badge green" id="drawer-badge-today">0</span>
+            </button>
+            <button class="drawer-link" data-drawer-tab="week" type="button">
+                <i class="fas fa-calendar-week"></i>
+                <span>Esta Semana</span>
+                <span class="drawer-badge" id="drawer-badge-week">0</span>
+            </button>
+            <button class="drawer-link" data-drawer-tab="month" type="button">
+                <i class="fas fa-calendar-alt"></i>
+                <span>Este Mês</span>
+                <span class="drawer-badge" id="drawer-badge-month">0</span>
+            </button>
+
+            <div class="drawer-section-title">STATUS DO CONTATO</div>
+            <button class="drawer-link" data-drawer-status="pending" type="button">
+                <i class="fas fa-clock text-amber"></i>
+                <span>Aguardando Contato</span>
+                <span class="drawer-badge amber" id="drawer-badge-pending">0</span>
+            </button>
+            <button class="drawer-link" data-drawer-status="contacted" type="button">
+                <i class="fas fa-check-circle text-emerald"></i>
+                <span>Já Contatados</span>
+                <span class="drawer-badge emerald" id="drawer-badge-contacted">0</span>
+            </button>
+            <button class="drawer-link" data-drawer-status="favorite" type="button">
+                <i class="fas fa-star text-gold"></i>
+                <span>Favoritos / Destaques</span>
+                <span class="drawer-badge gold" id="drawer-badge-favorite">0</span>
+            </button>
+
+            <div class="drawer-section-title">RELATÓRIOS &amp; EXPORTAÇÃO</div>
+            <button class="drawer-link" id="drawer-btn-pdf" type="button">
+                <i class="fas fa-file-pdf"></i>
+                <span>Imprimir / Gerar PDF</span>
+            </button>
+            <button class="drawer-link" id="drawer-btn-csv" type="button">
+                <i class="fas fa-file-csv"></i>
+                <span>Exportar Planilha (CSV)</span>
+            </button>
+            <button class="drawer-link" id="drawer-btn-public" type="button">
+                <i class="fas fa-external-link-alt"></i>
+                <span>Abrir Formulário Público</span>
+            </button>
+        </div>
+    </aside>
+
     <div class="page-container">
         <div class="page-header">
             <div class="header-top">
-                <div class="header-title">
-                    <i class="fas fa-users ck-rl-0eebb9"></i>
-                    <h1 id="page-title">Confirmação de Check-in</h1>
+                <div class="header-left-group">
+                    <button id="btn-hamburger" class="btn-hamburger" type="button" title="Menu Hambúrguer: Filtros e Relatórios">
+                        <i class="fas fa-bars"></i>
+                    </button>
+                    <div class="header-title">
+                        <i class="fas fa-users ck-rl-0eebb9"></i>
+                        <h1 id="page-title">Confirmação de Check-in</h1>
+                    </div>
                 </div>
                 <a href="#" id="btn-voltar" class="btn-voltar" onclick="event.preventDefault(); return false;">
                     <i class="fas fa-arrow-left"></i> Voltar
                 </a>
+            </div>
+
+            <!-- KPI Cards Executivos (Modo Captação de Clientes) -->
+            <div id="lead-kpi-grid" class="lead-kpi-grid ck-hidden">
+                <div class="kpi-card kpi-total">
+                    <div class="kpi-icon"><i class="fas fa-users"></i></div>
+                    <div class="kpi-body">
+                        <div class="kpi-num" id="kpi-total-val">0</div>
+                        <div class="kpi-label">Total de Clientes</div>
+                    </div>
+                </div>
+                <div class="kpi-card kpi-today">
+                    <div class="kpi-icon"><i class="fas fa-bolt"></i></div>
+                    <div class="kpi-body">
+                        <div class="kpi-num" id="kpi-today-val">0</div>
+                        <div class="kpi-label">Novos Hoje</div>
+                    </div>
+                </div>
+                <div class="kpi-card kpi-pending">
+                    <div class="kpi-icon"><i class="fas fa-clock"></i></div>
+                    <div class="kpi-body">
+                        <div class="kpi-num" id="kpi-pending-val">0</div>
+                        <div class="kpi-label">Aguardando Contato</div>
+                    </div>
+                </div>
+                <div class="kpi-card kpi-contacted">
+                    <div class="kpi-icon"><i class="fas fa-check-circle"></i></div>
+                    <div class="kpi-body">
+                        <div class="kpi-num" id="kpi-contacted-val">0</div>
+                        <div class="kpi-label">Já Contatados</div>
+                    </div>
+                </div>
             </div>
             
             <div class="tabs-container" id="tabs-container">
