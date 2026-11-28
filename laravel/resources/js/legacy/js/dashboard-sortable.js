@@ -89,6 +89,10 @@
         }
     };
 
+    function getItemsContainer() {
+        return (SELECTORS && SELECTORS.itemsContainer) || document.getElementById('items-container');
+    }
+
     var SELECTORS = new Proxy({}, {
         get: function (_t, prop) {
             var c = core();
@@ -103,20 +107,44 @@
 
 async function saveItemOrder(itemsOrder) {
     try {
+        var authHeaders = Object.assign(
+            {},
+            env.HEADERS,
+            env.HEADERS_AUTH,
+            { 'Content-Type': 'application/json' }
+        );
+
+        if (!authHeaders['X-CK-CSRF']) {
+            try {
+                var m = document.cookie.match(/(?:^|; )ck_csrf=([^;]*)/);
+                if (m && m[1]) authHeaders['X-CK-CSRF'] = decodeURIComponent(m[1]);
+            } catch (e) {}
+        }
+
         // Atualizar a ordem de cada item no servidor (somente itens com ID numérico já persistidos)
-        const updatePromises = itemsOrder
-            .filter(item => item.id && /^\d+$/.test(String(item.id).trim()))
-            .map(item => {
-                return fetch(`${env.API_URL}/api/profile/items/${item.id}`, {
-                    method: 'PUT',
-                    headers: env.HEADERS,
-                    body: JSON.stringify({ display_order: item.display_order })
-                });
+        const validItems = itemsOrder.filter(item => item.id && /^\d+$/.test(String(item.id).trim()));
+        if (!validItems.length) return;
+
+        const updatePromises = validItems.map(item => {
+            return fetch(`${env.API_URL}/api/profile/items/${item.id}`, {
+                method: 'PUT',
+                headers: authHeaders,
+                credentials: 'include',
+                body: JSON.stringify({ display_order: item.display_order })
+            }).then(async function (res) {
+                if (!res.ok) {
+                    var errorTxt = await res.text().catch(function () { return ''; });
+                    console.error('[DashboardSortable] Falha ao atualizar ordem do item ' + item.id + ' (HTTP ' + res.status + '):', errorTxt);
+                    throw new Error('Falha HTTP ' + res.status);
+                }
+                return res.json().catch(function () { return {}; });
             });
+        });
 
         await Promise.all(updatePromises);
+        console.log('[DashboardSortable] Ordem dos módulos salva com sucesso.');
     } catch (error) {
-        console.error('Erro ao salvar ordem dos módulos:', error);
+        console.error('[DashboardSortable] Erro ao salvar ordem dos módulos:', error);
     }
 }
 
@@ -124,36 +152,39 @@ if (window.DashboardCore) window.DashboardCore.initSortable = function () { retu
 if (window.DashboardCore) window.DashboardCore.setupMoveButtons = function () { return setupMoveButtons(); };
 
 function initSortable() {
-    if (!SELECTORS.itemsContainer) {
+    var container = getItemsContainer();
+    if (!container) {
         console.warn('initSortable: itemsContainer não encontrado');
         return;
     }
 
+    // Sempre registrar listeners dos botões de mover
+    setupMoveButtons();
+
     // Verificar se há itens no container
-    const items = SELECTORS.itemsContainer.querySelectorAll('.module-item');
+    const items = container.querySelectorAll('.module-item');
     if (items.length === 0) {
         console.warn('initSortable: Nenhum item encontrado no container');
         return;
     }
 
     // Verificar se há handles de arraste
-    const handles = SELECTORS.itemsContainer.querySelectorAll('.module-drag-handle');
+    const handles = container.querySelectorAll('.module-drag-handle');
     if (handles.length === 0) {
         console.warn('initSortable: Nenhum handle de arraste encontrado. Aguardando renderização...');
-        // Tentar novamente após um pequeno delay
         setTimeout(() => {
-            if (SELECTORS.itemsContainer.querySelectorAll('.module-drag-handle').length > 0) {
+            var c = getItemsContainer();
+            if (c && c.querySelectorAll('.module-drag-handle').length > 0) {
                 initSortable();
             }
         }, 100);
         return;
     }
 
-
     // Destruir instância anterior se existir
-    if (SELECTORS.itemsContainer.sortable) {
-        SELECTORS.itemsContainer.sortable.destroy();
-        SELECTORS.itemsContainer.sortable = null;
+    if (container.sortable) {
+        container.sortable.destroy();
+        container.sortable = null;
     }
 
     // Detectar se é mobile - detecção universal para TODOS os mobiles
@@ -162,53 +193,38 @@ function initSortable() {
         ('ontouchstart' in window) ||
         (navigator.maxTouchPoints && navigator.maxTouchPoints > 1);
 
-
-    SELECTORS.itemsContainer.sortable = new Sortable(SELECTORS.itemsContainer, {
+    container.sortable = new Sortable(container, {
         animation: 150,
-        // SEMPRE usar handle (três pontinhos) - tanto no mobile quanto desktop
         handle: '.module-drag-handle',
-        // Configuração para mobile - pequeno threshold para distinguir scroll de arraste
         delay: isMobile ? 80 : 0,
         delayOnTouchOnly: true,
         touchStartThreshold: isMobile ? 4 : 0,
-        // Fallback no mobile - NÃO usar fallbackOnBody para manter eventos no container
         forceFallback: isMobile,
         fallbackOnBody: false,
         fallbackTolerance: isMobile ? 4 : 0,
         fallbackOffset: { x: 0, y: -8 },
         fallbackClass: 'sortable-fallback',
-        // Scroll durante drag - usar padrão do Sortable (não customizar)
         scroll: true,
         scrollSensitivity: 20,
         scrollSpeed: 15,
         bubbleScroll: true,
-        // MOVIMENTO LIVRE: invertSwap FALSE = troca "no lugar" do item = desliza contínuo
-        // invertSwap true = "entre" = pode travar um por vez no mobile
-        swapThreshold: 1, // 1 = item todo é zona de troca
-        invertSwap: false, // false = arrasta sobre o item e ocupa o lugar = contínuo
+        swapThreshold: 1,
+        invertSwap: false,
         direction: 'vertical',
         emptyInsertThreshold: 5,
         disabled: false,
         draggable: '.module-item',
-        // Melhorar feedback visual
         ghostClass: 'sortable-ghost',
         chosenClass: 'sortable-chosen',
         dragClass: 'sortable-drag',
-        // Filtrar botões para não arrastar quando clicar neles
         filter: '.module-move-btn, .module-action-btn, .module-toggle, .module-toggle-input, .module-toggle-slider, button, a',
-        // false: não engolir o clique nos botões/toggle (mobile + forceFallback)
         preventOnFilter: false,
-        // Callback para quando começar a arrastar
         onStart: function (evt) {
             try {
-
-                // Prevenir seleção de texto
                 document.body.style.userSelect = 'none';
                 document.body.style.webkitUserSelect = 'none';
 
-                // CRÍTICO: Fazer módulo "LEVANTAR" imediatamente
                 if (evt.item && evt.item.style) {
-                    // Módulo LEVANTA visualmente
                     evt.item.style.touchAction = 'none';
                     evt.item.style.webkitTouchCallout = 'none';
                     evt.item.style.pointerEvents = 'auto';
@@ -219,20 +235,16 @@ function initSortable() {
                     evt.item.style.opacity = '0.95';
                 }
 
-                // Adicionar classes para feedback visual (módulo "LEVANTA")
                 if (evt.item) {
                     evt.item.classList.add('sortable-dragging');
 
                     if (isMobile) {
                         evt.item.classList.add('sortable-dragging-mobile');
 
-                        // Vibrar se disponível (todos os mobiles)
                         if (navigator.vibrate) {
                             navigator.vibrate(30);
                         }
 
-                        // Garantir que o item arrastado não cause scroll da página
-                        // Mas NÃO bloquear o body para não cortar touchmove do Sortable
                         evt.item.style.touchAction = 'none';
                     }
                 }
@@ -240,21 +252,13 @@ function initSortable() {
                 console.error('Erro no onStart do Sortable:', error);
             }
         },
-        // Callback durante o drag - permitir movimento livre
         onMove: function (evt) {
-            try {
-                // Permitir movimento livre sem interferências
-                return true; // Sempre permitir movimento
-            } catch (error) {
-                console.error('Erro no onMove do Sortable:', error);
-                return true; // Permitir movimento mesmo com erro
-            }
+            return true;
         },
-        // Callback para quando terminar de arrastar
         onEnd: function (evt) {
             try {
+                var c = getItemsContainer();
 
-                // Restaurar scroll da página
                 if (isMobile) {
                     document.body.style.overflow = '';
                     document.body.style.touchAction = '';
@@ -262,34 +266,31 @@ function initSortable() {
                     document.documentElement.style.touchAction = '';
                 }
 
-                // Restaurar seleção
                 document.body.style.userSelect = '';
                 document.body.style.webkitUserSelect = '';
 
-                // Restaurar touch-action e estilos do item (módulo volta ao normal)
                 if (evt.item && evt.item.style) {
                     evt.item.style.touchAction = '';
                     evt.item.style.webkitTouchCallout = '';
                     evt.item.style.pointerEvents = '';
-                    evt.item.style.transform = ''; // Remove o "levante"
-                    evt.item.style.boxShadow = ''; // Remove sombra
+                    evt.item.style.transform = '';
+                    evt.item.style.boxShadow = '';
                     evt.item.style.opacity = '';
                     evt.item.style.position = '';
                     evt.item.style.zIndex = '';
                 }
 
-                // Remover classes de drag
                 if (evt.item) {
                     evt.item.classList.remove('sortable-dragging', 'sortable-dragging-mobile', 'sortable-ghost', 'sortable-chosen', 'sortable-drag');
                 }
 
-                // Atualizar a ordem dos itens no servidor E no DOM
-                const items = Array.from(SELECTORS.itemsContainer.children);
+                if (!c) return;
+
+                const items = Array.from(c.querySelectorAll('.module-item'));
                 const newOrder = items.map((item, index) => {
-                    const itemId = item.dataset.id || item.querySelector('[data-item-id]')?.dataset.itemId;
+                    const itemId = item.dataset.id || item.getAttribute('data-id') || item.querySelector('[data-item-id]')?.dataset.itemId;
                     const displayOrder = index + 1;
 
-                    // Atualizar data-display-order no DOM para manter sincronizado
                     if (itemId) {
                         item.dataset.displayOrder = displayOrder;
                         item.setAttribute('data-display-order', displayOrder);
@@ -298,7 +299,6 @@ function initSortable() {
                     return { id: itemId, display_order: displayOrder };
                 }).filter(item => item.id);
 
-                // Salvar a nova ordem apenas se realmente mudou
                 if (newOrder.length > 0 && evt.oldIndex !== evt.newIndex) {
                     saveItemOrder(newOrder).catch(err => {
                         console.error('Erro ao salvar ordem:', err);
@@ -307,10 +307,8 @@ function initSortable() {
 
                 env.updateLivePreviewFromForm();
 
-                // CRÍTICO: Garantir que o Sortable continue habilitado e funcionando
-                if (SELECTORS.itemsContainer && SELECTORS.itemsContainer.sortable) {
-                    // Garantir que não está desabilitado
-                    SELECTORS.itemsContainer.sortable.option('disabled', false);
+                if (c && c.sortable) {
+                    c.sortable.option('disabled', false);
                 } else {
                     console.warn('Sortable não encontrado após drag - reinicializando...');
                     setTimeout(() => {
@@ -320,7 +318,6 @@ function initSortable() {
 
             } catch (error) {
                 console.error('Erro no onEnd do Sortable:', error);
-                // Tentar restaurar estado mesmo com erro
                 if (evt.item) {
                     evt.item.classList.remove('sortable-dragging', 'sortable-dragging-mobile');
                     if (evt.item.style) {
@@ -334,17 +331,14 @@ function initSortable() {
         }
     });
 
-
-    // Adicionar event listeners para botões de seta
     setupMoveButtons();
 
-    // Garantir que o Sortable permaneça habilitado
-    if (SELECTORS.itemsContainer.sortable) {
-        SELECTORS.itemsContainer.sortable.option('disabled', false);
-        SELECTORS.itemsContainer.sortable.option('swapThreshold', 1);
-        SELECTORS.itemsContainer.sortable.option('invertSwap', false); // false = desliza contínuo
-        SELECTORS.itemsContainer.sortable.option('scroll', true);
-        SELECTORS.itemsContainer.sortable.option('fallbackOnBody', false); // mantém no container no mobile
+    if (container.sortable) {
+        container.sortable.option('disabled', false);
+        container.sortable.option('swapThreshold', 1);
+        container.sortable.option('invertSwap', false);
+        container.sortable.option('scroll', true);
+        container.sortable.option('fallbackOnBody', false);
     }
 }
 
@@ -353,40 +347,38 @@ function initSortable() {
 let moveButtonsHandler = null;
 
 function setupMoveButtons() {
-    // Remover handler anterior se existir
     if (moveButtonsHandler) {
         document.removeEventListener('click', moveButtonsHandler);
         moveButtonsHandler = null;
     }
 
-    // Criar novo handler único
     moveButtonsHandler = function (e) {
         const btn = e.target.closest('.module-move-btn');
         if (!btn) return;
 
-        // Só prevenir default se realmente for um botão de mover
-        if (btn.classList.contains('module-move-btn')) {
-            e.preventDefault();
-            e.stopPropagation();
-        } else {
-            return; // Não é um botão de mover, deixar o evento seguir normalmente
-        }
+        e.preventDefault();
+        e.stopPropagation();
 
-        const itemId = btn.dataset.itemId;
-        const direction = btn.dataset.direction;
-
-        if (!itemId || !direction || !SELECTORS.itemsContainer) {
-            console.warn('Dados incompletos para mover módulo:', { itemId, direction, hasContainer: !!SELECTORS.itemsContainer });
+        const container = getItemsContainer();
+        if (!container) {
+            console.warn('setupMoveButtons: container #items-container não encontrado');
             return;
         }
 
-        const itemEl = document.querySelector(`.module-item[data-id="${itemId}"]`);
-        if (!itemEl) return;
+        const itemEl = btn.closest('.module-item');
+        if (!itemEl) {
+            console.warn('setupMoveButtons: itemEl pai não encontrado');
+            return;
+        }
 
-        const items = Array.from(SELECTORS.itemsContainer.children);
+        const direction = btn.dataset.direction || (btn.classList.contains('move-up') ? 'up' : 'down');
+        const items = Array.from(container.querySelectorAll('.module-item'));
         const currentIndex = items.indexOf(itemEl);
 
-        if (currentIndex === -1) return;
+        if (currentIndex === -1) {
+            console.warn('setupMoveButtons: itemEl não está na lista de itens do container');
+            return;
+        }
 
         let newIndex;
         if (direction === 'up' && currentIndex > 0) {
@@ -397,26 +389,30 @@ function setupMoveButtons() {
             return; // Já está no topo ou no final
         }
 
-        // Mover o elemento
-        const nextItem = items[newIndex];
+        // Mover o elemento no DOM
+        const targetItem = items[newIndex];
         if (direction === 'up') {
-            SELECTORS.itemsContainer.insertBefore(itemEl, nextItem);
+            container.insertBefore(itemEl, targetItem);
         } else {
-            SELECTORS.itemsContainer.insertBefore(itemEl, nextItem.nextSibling);
+            container.insertBefore(itemEl, targetItem.nextSibling);
         }
 
+        // Feedback visual sutil
+        itemEl.classList.add('sortable-chosen');
+        setTimeout(() => itemEl.classList.remove('sortable-chosen'), 200);
+
         // Atualizar ordem no servidor E no DOM
-        const newOrder = Array.from(SELECTORS.itemsContainer.children).map((item, index) => {
-            const id = item.dataset.id || item.querySelector('[data-item-id]')?.dataset.itemId;
+        const updatedItems = Array.from(container.querySelectorAll('.module-item'));
+        const newOrder = updatedItems.map((item, index) => {
+            const id = item.dataset.id || item.getAttribute('data-id') || item.querySelector('[data-item-id]')?.dataset.itemId;
             const displayOrder = index + 1;
 
-            // Atualizar data-display-order no DOM para manter sincronizado
             if (id) {
                 item.dataset.displayOrder = displayOrder;
                 item.setAttribute('data-display-order', displayOrder);
             }
 
-            return { id, display_order: displayOrder };
+            return { id: id ? String(id).trim() : null, display_order: displayOrder };
         }).filter(item => item.id);
 
         if (newOrder.length > 0) {
@@ -426,8 +422,16 @@ function setupMoveButtons() {
         env.updateLivePreviewFromForm();
     };
 
-    // Adicionar listener único usando event delegation
     document.addEventListener('click', moveButtonsHandler);
+}
+
+// Auto-inicializar setupMoveButtons imediatamente
+if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', setupMoveButtons);
+    } else {
+        setupMoveButtons();
+    }
 }
 
 

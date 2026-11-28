@@ -13,12 +13,17 @@ class FrontLegacyController extends Controller
 {
     public function health()
     {
+        $services = [];
+        $t0 = microtime(true);
+
+        // 1. Core (DB & Redis)
         $dbOk = false;
         try {
             DB::selectOne('SELECT 1 AS ok');
             $dbOk = true;
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
             $dbOk = false;
+            $services['core_db_error'] = $e->getMessage();
         }
 
         $redisOk = true;
@@ -26,17 +31,65 @@ class FrontLegacyController extends Controller
         if ($queueConn === 'redis') {
             try {
                 \Illuminate\Support\Facades\Redis::connection()->ping();
-            } catch (\Throwable) {
+            } catch (\Throwable $e) {
                 $redisOk = false;
+                $services['core_redis_error'] = $e->getMessage();
             }
         }
+        $services['core'] = [
+            'status' => ($dbOk && $redisOk) ? 'ok' : 'error',
+            'db' => $dbOk ? 'ok' : 'error',
+            'redis' => $redisOk ? 'ok' : 'error',
+        ];
 
-        $ok = $dbOk && $redisOk;
+        // 2. Cartão Virtual (Profile Items & Users)
+        $cvOk = false;
+        try {
+            DB::selectOne('SELECT id FROM profile_items LIMIT 1');
+            $cvOk = true;
+        } catch (\Throwable $e) {
+            $cvOk = false;
+            $services['cartao_virtual_error'] = $e->getMessage();
+        }
+        $services['cartao_virtual'] = [
+            'status' => $cvOk ? 'ok' : 'error',
+        ];
 
-        return response()->json(
-            ['status' => $ok ? 'ok' : 'degraded'],
-            $ok ? 200 : 503
-        )->header('X-Conecta-Engine', 'laravel');
+        // 3. King Selection (Projetos / Fotos)
+        $ksOk = false;
+        try {
+            DB::selectOne('SELECT id FROM king_selections LIMIT 1');
+            $ksOk = true;
+        } catch (\Throwable $e) {
+            $ksOk = false;
+            $services['king_selection_error'] = $e->getMessage();
+        }
+        $services['king_selection'] = [
+            'status' => $ksOk ? 'ok' : 'error',
+        ];
+
+        // 4. Kit de Finança (Gestão Financeira)
+        $finOk = false;
+        try {
+            DB::selectOne('SELECT id FROM finance_profiles LIMIT 1');
+            $finOk = true;
+        } catch (\Throwable $e) {
+            $finOk = false;
+            $services['financas_error'] = $e->getMessage();
+        }
+        $services['kit_financa'] = [
+            'status' => $finOk ? 'ok' : 'error',
+        ];
+
+        $allOk = $dbOk && $redisOk && $cvOk && $ksOk && $finOk;
+        $totalMs = round((microtime(true) - $t0) * 1000, 2);
+
+        return response()->json([
+            'status' => $allOk ? 'ok' : 'degraded',
+            'latency_ms' => $totalMs,
+            'services' => $services,
+            'timestamp' => now()->toIso8601String(),
+        ], $allOk ? 200 : 503)->header('X-Conecta-Engine', 'laravel');
     }
 
     /** Base pública da API (mesmo host / FrankenPHP). */
