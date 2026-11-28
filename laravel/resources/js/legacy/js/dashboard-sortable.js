@@ -183,35 +183,36 @@ function initSortable() {
 
     // Destruir instância anterior se existir
     if (container.sortable) {
-        container.sortable.destroy();
+        try { container.sortable.destroy(); } catch (e) {}
         container.sortable = null;
     }
 
-    // Detectar se é mobile - detecção universal para TODOS os mobiles
-    const isMobile = window.innerWidth <= 768 ||
-        /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(navigator.userAgent) ||
-        ('ontouchstart' in window) ||
-        (navigator.maxTouchPoints && navigator.maxTouchPoints > 1);
+    const SortableConstructor = window.Sortable || (typeof Sortable !== 'undefined' ? Sortable : null);
+    if (!SortableConstructor) {
+        console.warn('initSortable: SortableJS não disponível ainda');
+        return;
+    }
 
-    container.sortable = new Sortable(container, {
-        animation: 150,
+    // Detecção para touch/mobile exclusivo
+    const isMobileDevice = (window.innerWidth <= 768) || /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+
+    container.sortable = new SortableConstructor(container, {
+        animation: 180,
         handle: '.module-drag-handle',
-        delay: isMobile ? 80 : 0,
+        delay: isMobileDevice ? 80 : 0,
         delayOnTouchOnly: true,
-        touchStartThreshold: isMobile ? 4 : 0,
-        forceFallback: isMobile,
-        fallbackOnBody: false,
-        fallbackTolerance: isMobile ? 4 : 0,
-        fallbackOffset: { x: 0, y: -8 },
+        touchStartThreshold: 3,
+        forceFallback: false,
+        fallbackOnBody: true,
         fallbackClass: 'sortable-fallback',
         scroll: true,
-        scrollSensitivity: 20,
-        scrollSpeed: 15,
+        scrollSensitivity: 50,
+        scrollSpeed: 20,
         bubbleScroll: true,
-        swapThreshold: 1,
-        invertSwap: false,
+        swapThreshold: 0.65,
+        invertSwap: true,
         direction: 'vertical',
-        emptyInsertThreshold: 5,
+        emptyInsertThreshold: 10,
         disabled: false,
         draggable: '.module-item',
         ghostClass: 'sortable-ghost',
@@ -224,28 +225,11 @@ function initSortable() {
                 document.body.style.userSelect = 'none';
                 document.body.style.webkitUserSelect = 'none';
 
-                if (evt.item && evt.item.style) {
-                    evt.item.style.touchAction = 'none';
-                    evt.item.style.webkitTouchCallout = 'none';
-                    evt.item.style.pointerEvents = 'auto';
-                    evt.item.style.position = 'relative';
-                    evt.item.style.zIndex = '10000';
-                    evt.item.style.transform = 'translateY(-10px) scale(1.05)';
-                    evt.item.style.boxShadow = '0 12px 32px rgba(0, 0, 0, 0.5)';
-                    evt.item.style.opacity = '0.95';
-                }
-
                 if (evt.item) {
                     evt.item.classList.add('sortable-dragging');
 
-                    if (isMobile) {
-                        evt.item.classList.add('sortable-dragging-mobile');
-
-                        if (navigator.vibrate) {
-                            navigator.vibrate(30);
-                        }
-
-                        evt.item.style.touchAction = 'none';
+                    if (isMobileDevice && navigator.vibrate) {
+                        navigator.vibrate(25);
                     }
                 }
             } catch (error) {
@@ -259,26 +243,8 @@ function initSortable() {
             try {
                 var c = getItemsContainer();
 
-                if (isMobile) {
-                    document.body.style.overflow = '';
-                    document.body.style.touchAction = '';
-                    document.documentElement.style.overflow = '';
-                    document.documentElement.style.touchAction = '';
-                }
-
                 document.body.style.userSelect = '';
                 document.body.style.webkitUserSelect = '';
-
-                if (evt.item && evt.item.style) {
-                    evt.item.style.touchAction = '';
-                    evt.item.style.webkitTouchCallout = '';
-                    evt.item.style.pointerEvents = '';
-                    evt.item.style.transform = '';
-                    evt.item.style.boxShadow = '';
-                    evt.item.style.opacity = '';
-                    evt.item.style.position = '';
-                    evt.item.style.zIndex = '';
-                }
 
                 if (evt.item) {
                     evt.item.classList.remove('sortable-dragging', 'sortable-dragging-mobile', 'sortable-ghost', 'sortable-chosen', 'sortable-drag');
@@ -296,7 +262,7 @@ function initSortable() {
                         item.setAttribute('data-display-order', displayOrder);
                     }
 
-                    return { id: itemId, display_order: displayOrder };
+                    return { id: itemId ? String(itemId).trim() : null, display_order: displayOrder };
                 }).filter(item => item.id);
 
                 if (newOrder.length > 0 && evt.oldIndex !== evt.newIndex) {
@@ -310,7 +276,6 @@ function initSortable() {
                 if (c && c.sortable) {
                     c.sortable.option('disabled', false);
                 } else {
-                    console.warn('Sortable não encontrado após drag - reinicializando...');
                     setTimeout(() => {
                         initSortable();
                     }, 100);
@@ -320,10 +285,6 @@ function initSortable() {
                 console.error('Erro no onEnd do Sortable:', error);
                 if (evt.item) {
                     evt.item.classList.remove('sortable-dragging', 'sortable-dragging-mobile');
-                    if (evt.item.style) {
-                        evt.item.style.touchAction = '';
-                        evt.item.style.transform = '';
-                    }
                 }
                 document.body.style.userSelect = '';
                 document.body.style.webkitUserSelect = '';
@@ -335,10 +296,6 @@ function initSortable() {
 
     if (container.sortable) {
         container.sortable.option('disabled', false);
-        container.sortable.option('swapThreshold', 1);
-        container.sortable.option('invertSwap', false);
-        container.sortable.option('scroll', true);
-        container.sortable.option('fallbackOnBody', false);
     }
 }
 
@@ -425,13 +382,20 @@ function setupMoveButtons() {
     document.addEventListener('click', moveButtonsHandler);
 }
 
-// Auto-inicializar setupMoveButtons imediatamente
+// Auto-inicializar setupMoveButtons e initSortable imediatamente
 if (typeof document !== 'undefined') {
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', setupMoveButtons);
-    } else {
+    var bootSortable = function () {
         setupMoveButtons();
+        initSortable();
+    };
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', bootSortable);
+    } else {
+        bootSortable();
     }
+    setTimeout(initSortable, 300);
+    setTimeout(initSortable, 1000);
+    setTimeout(initSortable, 2500);
 }
 
 

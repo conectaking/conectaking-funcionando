@@ -1094,6 +1094,10 @@ body {
     touch-action: none !important; /* Previne gestos padrão do Android */
 }
 
+.module-drag-handle i {
+    pointer-events: none !important;
+}
+
 .module-drag-handle:hover {
     opacity: 1;
     color: var(--dourado-principal);
@@ -1192,39 +1196,54 @@ body {
 }
 
 /* Classes do Sortable para feedback visual */
+.module-item.sortable-ghost,
+.module-item.sortable-chosen,
+.module-item.sortable-drag,
+.sortable-ghost,
+.sortable-chosen,
+.sortable-drag {
+    transition: none !important;
+}
+
 .sortable-ghost {
-    opacity: 0.4 !important;
-    background: var(--preto-card) !important;
-    border-color: var(--dourado-principal) !important;
+    opacity: 0.35 !important;
+    background: rgba(255, 199, 0, 0.08) !important;
+    border: 2px dashed var(--dourado-principal, #FFC700) !important;
     cursor: grabbing !important;
 }
 
 .sortable-chosen {
     background: var(--preto-card) !important;
-    border-color: var(--dourado-principal) !important;
-    box-shadow: 0 4px 12px rgba(255, 199, 0, 0.3) !important;
+    border-color: var(--dourado-principal, #FFC700) !important;
+    box-shadow: 0 8px 24px rgba(255, 199, 0, 0.25) !important;
     cursor: grabbing !important;
-    z-index: 1000 !important;
+    z-index: 9999 !important;
 }
 
 .sortable-drag {
-    opacity: 0.9 !important;
-    transform: rotate(2deg) !important;
+    opacity: 0.95 !important;
     cursor: grabbing !important;
-    z-index: 1000 !important;
+    z-index: 10000 !important;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6) !important;
 }
 
-/* Feedback visual durante o drag - módulo "LEVANTA" */
+.sortable-fallback {
+    cursor: grabbing !important;
+    z-index: 10000 !important;
+    opacity: 0.95 !important;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6) !important;
+    pointer-events: none !important;
+}
+
+/* Feedback visual durante o drag */
 .sortable-dragging {
     cursor: grabbing !important;
     user-select: none !important;
     -webkit-user-select: none !important;
-    touch-action: none !important; /* CRÍTICO: Previne scroll durante drag no Android */
-    transform: translateY(-10px) scale(1.05) !important; /* Módulo LEVANTA mais */
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5) !important; /* Sombra maior */
+    touch-action: none !important;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5) !important;
     z-index: 10000 !important;
     opacity: 0.95 !important;
-    transition: transform 0.15s ease !important;
     position: relative !important;
 }
 

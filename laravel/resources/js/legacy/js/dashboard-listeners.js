@@ -2553,6 +2553,13 @@ function _setupEventListenersBody() {
         allLinks.forEach(l => l.classList.toggle('active', l.getAttribute('data-editor-target') === targetId));
         allPanes.forEach(pane => pane.classList.toggle('active', pane.id === targetId));
 
+        // Ao abrir Módulos: garantir que Sortable está inicializado e responsivo
+        if (targetId === 'items-editor' || targetId === 'items_editor') {
+            if (typeof window.initSortable === 'function') {
+                setTimeout(window.initSortable, 50);
+            }
+        }
+
         // Ao abrir Personalizar: atualizar visibilidade do botão Bíblia (evita sumir após excluir outro módulo)
         if (targetId === 'personalizar-editor') {
             if (typeof window.refreshBibleVisibilitySetting === 'function') {
